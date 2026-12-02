@@ -12,7 +12,8 @@ import type { HelixPalette, HelixScene } from './dnaHelixScene'
 //
 // - three โหลดแบบ dynamic import ตอน mount เท่านั้น (chunk แยก) ระหว่างโหลด/โหลดไม่ได้/ไม่มี WebGL เห็นพื้นหลัง CSS ของหน้าแทน
 // - canvas เป็น pointer-events-none — ฟังเมาส์ที่ window ฟอร์มและ Turnstile จึงใช้งานได้ตามปกติ
-// - prefers-reduced-motion → เฟรมนิ่ง, แท็บซ่อน → หยุด rAF, เปลี่ยนธีม → อ่านสีใหม่จาก CSS variable
+// - prefers-reduced-motion → เฟรมนิ่ง, แท็บซ่อน/canvas พ้นจอ → หยุด rAF, เปลี่ยนธีม → อ่านสีใหม่จาก CSS variable
+// - เฟดเข้าหลังฉากคอมไพล์ shader เสร็จ (scene.ready) ระหว่างนั้นเห็นแผงพื้นเรียบ
 
 const IGNORE_SELECTOR = '[data-backdrop-ignore]'
 
@@ -135,7 +136,17 @@ export function MedicalBackdrop({ className }: { className?: string }) {
         }
         const s = scene
         s.resize(canvas.clientWidth, canvas.clientHeight)
-        s.setActive(!document.hidden)
+
+        // วาดเฉพาะตอนแท็บเปิดอยู่และ canvas อยู่บนจอ (มือถือเลื่อนลงไปที่ฟอร์ม/คีย์บอร์ดดันแผงพ้นจอ → หยุด rAF)
+        let onScreen = true
+        const updateActive = () => s.setActive(onScreen && !document.hidden)
+        updateActive()
+        const intersection = new IntersectionObserver(([entry]) => {
+          onScreen = entry.isIntersecting
+          updateActive()
+        })
+        intersection.observe(canvas)
+        teardown.push(() => intersection.disconnect())
 
         // พิกัดเทียบกับกรอบของ canvas เอง (อยู่ในแผงของ EntryLayout ไม่ใช่เต็มจอ) — เมาส์นอกแผง = ปล่อยเกลียวกลับเข้าที่
         const toNdc = (event: PointerEvent): boolean => {
@@ -167,9 +178,8 @@ export function MedicalBackdrop({ className }: { className?: string }) {
         })
         listen('blur', () => s.clearPointer())
 
-        const onVisibility = () => s.setActive(!document.hidden)
-        document.addEventListener('visibilitychange', onVisibility)
-        teardown.push(() => document.removeEventListener('visibilitychange', onVisibility))
+        document.addEventListener('visibilitychange', updateActive)
+        teardown.push(() => document.removeEventListener('visibilitychange', updateActive))
 
         const onMotionChange = () => s.setReducedMotion(motionQuery.matches)
         motionQuery.addEventListener('change', onMotionChange)
@@ -185,12 +195,21 @@ export function MedicalBackdrop({ className }: { className?: string }) {
         themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
         teardown.push(() => themeObserver.disconnect())
 
-        setStatus('ready')
+        // เฟดเข้าเมื่อคอมไพล์ shader เสร็จและวาดเฟรมแรกแล้ว (ไม่เห็น canvas ว่าง/กระตุกระหว่างคอมไพล์)
+        // ถ้า unmount ระหว่างรอ (StrictMode mount 2 รอบตอน dev) ไม่ต้องตั้ง state
+        return s.ready.then(() => {
+          if (!cancelled) setStatus('ready')
+        })
       })
       .catch((err) => {
         // chunk โหลดไม่สำเร็จ (เน็ตหลุด/deploy ใหม่ระหว่างเปิดหน้า) หรือฉากพังตอนตั้งค่า — แผงพื้นเรียบยังอยู่ หน้าใช้งานได้ปกติ
         if (import.meta.env.DEV) console.warn('3D backdrop unavailable:', err)
-        if (!cancelled) setStatus('failed')
+        if (cancelled) return
+        // ฉากสร้างแล้วแต่คอมไพล์ไม่ผ่าน: canvas จะถูกถอดออก ปล่อย WebGL context/listener เลย ไม่รอ unmount
+        for (const fn of teardown.splice(0)) fn()
+        scene?.dispose()
+        scene = null
+        setStatus('failed')
       })
 
     return () => {

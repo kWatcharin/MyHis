@@ -16,7 +16,6 @@ import {
   Curve,
   CylinderGeometry,
   DirectionalLight,
-  Euler,
   FrontSide,
   Group,
   HemisphereLight,
@@ -26,12 +25,11 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
+  PlaneGeometry,
   Quaternion,
   Raycaster,
   Scene,
   SRGBColorSpace,
-  Sprite,
-  SpriteMaterial,
   TubeGeometry,
   Vector2,
   Vector3,
@@ -39,6 +37,20 @@ import {
 } from 'three'
 
 import type { Rgb } from '@/lib/cssColor'
+
+import {
+  BACKBONE_RADIUS,
+  CAMERA_DISTANCE,
+  CAMERA_FOV,
+  helixRadius,
+  pairOffsets,
+  pairSpacing,
+  pairsToReachEdges,
+  panelAngle,
+  PITCH,
+  TILT_PITCH,
+  TILT_YAW,
+} from './helixFit'
 
 // สี sRGB 0–1 จาก token ของธีม (MedicalBackdrop.readPalette) — ใส่ THREE.Color ด้วย SRGBColorSpace ให้ three แปลงเป็น linear
 // สำหรับการคำนวณแสงเอง (วัตถุมีแสงเงา สีบนจอจึงสว่าง/มืดตามมุมแสง ไม่ใช่ค่า token เป๊ะ ๆ ทุกจุด)
@@ -61,6 +73,8 @@ export interface HelixSceneOptions {
 }
 
 export interface HelixScene {
+  // resolve เมื่อคอมไพล์ shader เสร็จและวาดเฟรมแรกแล้ว (เรียก resize ด้วยขนาดจริงก่อน ฉากจึงเริ่มคอมไพล์) — ผู้เรียกค่อยเฟดเข้า
+  ready: Promise<void>
   setPalette: (palette: HelixPalette) => void
   // พิกัด normalized device (-1..1, y ขึ้นบน) ของเมาส์/นิ้ว เทียบกับกรอบ canvas
   setPointer: (ndcX: number, ndcY: number) => void
@@ -69,18 +83,13 @@ export interface HelixScene {
   impulse: () => void
   resize: (width: number, height: number) => void
   setReducedMotion: (reduced: boolean) => void
-  // false = หยุด rAF (แท็บถูกซ่อน) — ไม่ปล่อย resource
+  // false = หยุด rAF (แท็บถูกซ่อน / canvas พ้นจอ) — ไม่ปล่อย resource
   setActive: (active: boolean) => void
   dispose: () => void
 }
 
-// สัดส่วนทั้งหมดเทียบกับรัศมีเกลียว R (ตามภาพอ้างอิง: ระยะเกลียวต่อรอบ ≈ 1.7 เท่าของเส้นผ่านศูนย์กลาง เหมือน B-DNA จริง)
-const PITCH = 3.4
-const PAIRS_PER_TURN = 10
-const THICKNESS_PAIRS = 20 // ความหนา: ช่วง 2 รอบกินพื้นที่ในกรอบพอดี (helixRadius)
-const MAX_PAIRS = 120 // เพดานกันกรอบสัดส่วนผิดปกติ
+// สัดส่วนทั้งหมดเทียบกับรัศมีเกลียว R (ระยะต่อรอบ/ความหนาท่อ/การจัดขนาดให้พอดีกรอบ อยู่ใน helixFit.ts)
 const STRAND_OFFSET = Math.PI * 0.8
-const BACKBONE_RADIUS = 0.2
 const STICK_RADIUS = 0.085
 const CAP_RADIUS = 0.17
 const CAP_DEPTH = 0.1
@@ -88,16 +97,20 @@ const DASH_RADIUS = 0.022
 const BOND_GAP = 0.2 // สัดส่วนช่องว่างกลางคู่เบส (พันธะไฮโดรเจน) ต่อความยาวทั้งคู่
 const LETTER_SIZE = 0.24
 
-const CAMERA_DISTANCE = 30
-const CAMERA_FOV = 35
+const LETTER_HOVER_SCALE = 1.45
+
 const IDLE_SPIN = 0.12 // rad/s
 const MAX_IMPULSE = 5
 const DPR_CAP = 2
-const TILT_YAW = 0.25 // rad เอียงตามเมาส์สุดขอบแผง (ซ้าย-ขวา / บน-ล่าง)
-const TILT_PITCH = 0.18
-const FIT_MARGIN = 0.92 // สัดส่วนของครึ่งกรอบที่ช่วง THICKNESS_PAIRS ใช้ใน helixRadius
-const END_SAMPLES = 24 // จุดตรวจต่อวงปลายใน forEachEndPoint
-const HALF_FOV_TAN = Math.tan(((CAMERA_FOV / 2) * Math.PI) / 180)
+// ลดคุณภาพอัตโนมัติเฉพาะเครื่องที่วาดไม่ทัน: ระยะห่างเฟรมเฉลี่ย (rAF ดิบ) ช่วง ADAPT_WINDOW_MS ช้ากว่า SLOW_FRAME_MS (<50fps)
+// → ลด pixel ratio ลงขั้นถัดไปใน DPR_STEPS (ภาพเบลอลงเล็กน้อย แต่ GPU วาดพิกเซลน้อยลง) ไม่ปรับกลับขึ้น กันแกว่งไปมา
+// ข้ามเฟรมแรก ๆ หลังเริ่ม/resize/ลดขั้น (ADAPT_WARMUP_FRAMES) เพราะช่วงนั้นช้าเป็นปกติ
+// เครื่องที่จำกัด 30fps (เช่น iPhone โหมดประหยัดพลังงาน) จะถูกลดถึง 1 ด้วย ซึ่งยอมรับได้: ประหยัดแบตกว่า
+const DPR_STEPS = [1.5, 1.25, 1]
+const SLOW_FRAME_MS = 20
+const ADAPT_WINDOW_MS = 2000
+const ADAPT_WARMUP_FRAMES = 30
+const WHITE = new Color(1, 1, 1)
 
 type Base = 'A' | 'T' | 'C' | 'G'
 const PARTNER: Record<Base, Base> = { A: 'T', T: 'A', C: 'G', G: 'C' }
@@ -151,58 +164,6 @@ function letterTexture(letter: Base): CanvasTexture {
 
 const UP = new Vector3(0, 1, 0)
 const X_AXIS = new Vector3(1, 0, 0)
-const Z_AXIS = new Vector3(0, 0, 1)
-
-// จุดบนวงปลายทั้งสองของเกลียว (ครึ่งยาว halfLength, รัศมีวง ringRadius) หลังเอียงตามแผง (angle) และเอียงตามเมาส์สุดมุมทุกแบบ
-// วงปลายครอบทุกมุมหมุนรอบแกน จึงใช้ตรวจได้ว่าช่วงเกลียวนั้นอยู่ในกรอบหรือพ้นกรอบ
-function forEachEndPoint(angle: number, halfLength: number, ringRadius: number, visit: (point: Vector3) => void) {
-  const tilt = new Euler()
-  const point = new Vector3()
-  for (const pitch of [-TILT_PITCH, 0, TILT_PITCH]) {
-    for (const yaw of [-TILT_YAW, 0, TILT_YAW]) {
-      tilt.set(pitch, yaw, 0)
-      for (let i = 0; i < END_SAMPLES * 2; i++) {
-        const a = (Math.floor(i / 2) / END_SAMPLES) * Math.PI * 2
-        const x = i % 2 === 0 ? -halfLength : halfLength
-        point.set(x, ringRadius * Math.cos(a), ringRadius * Math.sin(a))
-        visit(point.applyAxisAngle(Z_AXIS, angle).applyEuler(tilt))
-      }
-    }
-  }
-}
-
-// ความหนาของเกลียว: รัศมี R ที่ใหญ่สุดที่ช่วง THICKNESS_PAIRS คู่เบสยังอยู่ในกรอบ (เหลือขอบ FIT_MARGIN) คิด perspective:
-// จุด R·p ฉายอยู่ในกรอบเมื่อ R·|p.x| ≤ limit·(D − R·p.z) หรือ R ≤ limit·D / (|p.x| + limit·p.z) (แกน y เหมือนกัน)
-function helixRadius(aspect: number, angle: number): number {
-  const limitY = HALF_FOV_TAN * FIT_MARGIN
-  const limitX = limitY * aspect
-  // หน่วยต่อ R = 1: ครึ่งความยาวช่วงรวมความหนาท่อ และรัศมีนอกสุดรวมความหนาท่อ
-  const halfLength = (THICKNESS_PAIRS * PITCH) / PAIRS_PER_TURN / 2 + BACKBONE_RADIUS
-  let radius = Infinity
-  forEachEndPoint(angle, halfLength, 1 + BACKBONE_RADIUS, (p) => {
-    const reachX = Math.abs(p.x) + limitX * p.z
-    const reachY = Math.abs(p.y) + limitY * p.z
-    if (reachX > 0) radius = Math.min(radius, (limitX * CAMERA_DISTANCE) / reachX)
-    if (reachY > 0) radius = Math.min(radius, (limitY * CAMERA_DISTANCE) / reachY)
-  })
-  return radius
-}
-
-// จำนวนคู่เบสน้อยสุดที่ปลายเกลียวทั้งสองพ้นกรอบทุกมุมหมุนและมุมเอียง: เส้นจึงชนขอบแผงเสมอ ไม่เห็นปลายท่อ
-function pairsToReachEdges(aspect: number, angle: number, radius: number): number {
-  const spacing = (PITCH * radius) / PAIRS_PER_TURN
-  const tube = BACKBONE_RADIUS * radius
-  for (let pairs = THICKNESS_PAIRS; pairs < MAX_PAIRS; pairs += 2) {
-    let hidden = true
-    forEachEndPoint(angle, (pairs * spacing) / 2, radius, (p) => {
-      const halfH = HALF_FOV_TAN * (CAMERA_DISTANCE - p.z)
-      if (Math.abs(p.x) - tube < halfH * aspect && Math.abs(p.y) - tube < halfH) hidden = false
-    })
-    if (hidden) return pairs
-  }
-  return MAX_PAIRS
-}
-
 interface PairInfo {
   x: number
   bases: [Base, Base]
@@ -327,9 +288,11 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
   const coreMaterial = litMaterial(0.55, false)
   const bondMaterial = new MeshBasicMaterial({ transparent: true, opacity: 0.85 })
   const letterTextures = Object.fromEntries(BASES.map((b) => [b, letterTexture(b)])) as Record<Base, CanvasTexture>
+  // ตัวอักษร = แผ่นสี่เหลี่ยมหันหน้าเข้าจอ วาดแบบ instanced ชุดละตัวอักษร (4 draw call แทน 1 ต่อตัวแบบ Sprite)
   const letterMaterials = Object.fromEntries(
-    BASES.map((b) => [b, new SpriteMaterial({ map: letterTextures[b], depthWrite: false, transparent: true })]),
-  ) as Record<Base, SpriteMaterial>
+    BASES.map((b) => [b, new MeshBasicMaterial({ map: letterTextures[b], depthWrite: false, transparent: true })]),
+  ) as Record<Base, MeshBasicMaterial>
+  const letterGeometry = new PlaneGeometry(1, 1)
 
   const baseColor: Record<Base, Color> = { A: new Color(), T: new Color(), C: new Color(), G: new Color() }
 
@@ -343,16 +306,35 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
     stickCores: InstancedMesh
     capCores: InstancedMesh
     bonds: InstancedMesh
-    letters: Sprite[]
-    // ตำแหน่งกลางหัวเบสในพิกัดของกลุ่ม spin (ตัวอักษรถูกยกออกมาหน้าหัวทุกเฟรม ดู updateLetters)
+    letters: Record<Base, InstancedMesh<PlaneGeometry, MeshBasicMaterial>>
+    // ต่อหัวเบส k (= คู่ k/2 ข้าง k%2): ตำแหน่งกลางหัวในพิกัดของกลุ่ม spin (ตัวอักษรถูกยกออกมาหน้าหัวทุกเฟรม ดู updateLetters)
+    // และชนิดเบส (เลือกชุด instanced ของตัวอักษร)
     capCenters: Vector3[]
+    capBases: Base[]
     pairs: PairInfo[]
   } | null = null
 
   let reducedMotion = options.reducedMotion
   let active = true
+  let disposed = false
   let frame = 0
   let lastTime = 0
+  let width = 0
+  let height = 0
+  // คอมไพล์ shader ทั้งหมดแบบไม่บล็อก (KHR_parallel_shader_compile) หลัง build แรก — ก่อนเสร็จไม่วาด (ไม่งั้นเฟรมแรกคอมไพล์
+  // แบบบล็อก main thread ฟอร์มข้าง ๆ ค้างหลายร้อย ms บนมือถือ)
+  let compileStarted = false
+  let compiled = false
+  let resolveReady: () => void = () => {}
+  let rejectReady: (reason: unknown) => void = () => {}
+  const ready = new Promise<void>((resolve, reject) => {
+    resolveReady = resolve
+    rejectReady = reject
+  })
+  let adaptiveCap = DPR_CAP
+  let adaptWarmup = ADAPT_WARMUP_FRAMES
+  let adaptStart = 0
+  let adaptFrames = 0
   let spinAngle = 0
   let impulse = 0
   const pointerNdc = new Vector2()
@@ -417,7 +399,7 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
     pairs.forEach((pair, i) => {
       for (let side = 0; side < 2; side++) {
         tmpColor.copy(baseColor[pair.bases[side]])
-        if (i === hoveredPair) tmpColor.lerp(new Color(1, 1, 1), 0.5)
+        if (i === hoveredPair) tmpColor.lerp(WHITE, 0.5)
         sticks.setColorAt(i * 2 + side, tmpColor)
         caps.setColorAt(i * 2 + side, tmpColor)
         stickCores.setColorAt(i * 2 + side, tmpColor)
@@ -428,10 +410,6 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
     if (caps.instanceColor) caps.instanceColor.needsUpdate = true
     if (stickCores.instanceColor) stickCores.instanceColor.needsUpdate = true
     if (capCores.instanceColor) capCores.instanceColor.needsUpdate = true
-    built.letters.forEach((sprite, k) => {
-      const s = (Math.floor(k / 2) === hoveredPair ? 1.45 : 1) * LETTER_SIZE * built!.radius
-      sprite.scale.set(s, s, 1)
-    })
   }
 
   function disposeBuilt() {
@@ -445,14 +423,17 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
       mesh.dispose()
       spin.remove(mesh)
     }
-    for (const sprite of built.letters) spin.remove(sprite)
+    for (const mesh of Object.values(built.letters)) {
+      mesh.dispose()
+      spin.remove(mesh)
+    }
     built = null
   }
 
   function build(radius: number, count: number) {
     disposeBuilt()
     const R = radius
-    const spacing = (PITCH * R) / PAIRS_PER_TURN
+    const spacing = pairSpacing(R)
     const length = count * spacing
 
     const tubes: Mesh[] = []
@@ -472,11 +453,10 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
       tubes.push(core, shellBack, shellFront)
     }
 
-    const pairs: PairInfo[] = []
-    for (let i = 0; i < count; i++) {
+    const pairs: PairInfo[] = pairOffsets(count, spacing).map((x, i) => {
       const base = baseAt(i)
-      pairs.push({ x: -length / 2 + (i + 0.5) * spacing, bases: [base, PARTNER[base]] })
-    }
+      return { x, bases: [base, PARTNER[base]] }
+    })
 
     const sticks = new InstancedMesh(new CylinderGeometry(STICK_RADIUS * R, STICK_RADIUS * R, 1, 12), stickMaterial, count * 2)
     const caps = new InstancedMesh(new CylinderGeometry(CAP_RADIUS * R, CAP_RADIUS * R, CAP_DEPTH * R, 6), capMaterial, count * 2)
@@ -486,8 +466,8 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
     sticks.renderOrder = 2
     caps.renderOrder = 2
     const bonds = new InstancedMesh(new CylinderGeometry(DASH_RADIUS * R, DASH_RADIUS * R, 1, 6), bondMaterial, count * 9)
-    const letters: Sprite[] = []
     const capCenters: Vector3[] = []
+    const capBases: Base[] = []
 
     const pa = new Vector3()
     const pb = new Vector3()
@@ -523,12 +503,8 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
         caps.setMatrixAt(i * 2 + side, tmpMatrix)
         tmpMatrix.compose(tmpVec, tmpQuat, new Vector3(CAP_CORE_RATIO, 1, CAP_CORE_RATIO))
         capCores.setMatrixAt(i * 2 + side, tmpMatrix)
-        const sprite = new Sprite(letterMaterials[pair.bases[side]])
-        sprite.position.copy(tmpVec)
-        sprite.renderOrder = 10
-        spin.add(sprite)
-        letters.push(sprite)
         capCenters.push(tmpVec.clone())
+        capBases.push(pair.bases[side])
       }
 
       // พันธะไฮโดรเจน: เส้นประขนานกัน 2 เส้น (A–T) หรือ 3 เส้น (C–G) ระหว่างหัวสองข้าง เส้นละ 3 ขีด
@@ -557,32 +533,58 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
       spin.add(mesh)
     }
 
-    built = { radius: R, length, tubes, sticks, caps, stickCores, capCores, bonds, letters, capCenters, pairs }
+    // ชุดตัวอักษรละชนิดเบส จองเท่าจำนวนหัวเบสชนิดนั้น — ตำแหน่ง/จำนวนที่วาดตั้งใหม่ทุกเฟรมใน updateLetters
+    // วาดหลังเปลือกท่อ (renderOrder) และไม่ตัดตาม frustum (ทุกตัวอยู่ในกรอบอยู่แล้ว; ไม่ต้องคำนวณ bounding sphere ทุกเฟรม)
+    const letters = Object.fromEntries(
+      BASES.map((b) => {
+        const mesh = new InstancedMesh(letterGeometry, letterMaterials[b], Math.max(1, capBases.filter((c) => c === b).length))
+        mesh.count = 0
+        mesh.renderOrder = 10
+        mesh.frustumCulled = false
+        spin.add(mesh)
+        return [b, mesh]
+      }),
+    ) as Record<Base, InstancedMesh<PlaneGeometry, MeshBasicMaterial>>
+
+    built = { radius: R, length, tubes, sticks, caps, stickCores, capCores, bonds, letters, capCenters, capBases, pairs }
     paintInstances()
     paintTubes()
   }
 
-  // ตัวอักษรบนหัวเบส: ยกออกมาหน้าหัวไปทางกล้องเล็กน้อยทุกเฟรม (sprite ทดสอบความลึกตามปกติ — ท่อเส้นหลักที่อยู่หน้าจึงบัง
+  // ตัวอักษรบนหัวเบส: ยกออกมาหน้าหัวไปทางกล้องเล็กน้อยทุกเฟรม (ทดสอบความลึกตามปกติ — ท่อเส้นหลักที่อยู่หน้าจึงบัง
   // ตัวอักษรได้ถูกต้อง แต่ตัวหัวเบสเองไม่บัง) และแสดงเฉพาะครึ่งหน้าของเกลียว (ครึ่งหลังมองลอดช่องเห็นแล้วรก)
+  // แผ่นตัวอักษรขนานกับจอเหมือน Sprite: กล้องไม่หมุน จึงหมุนกลับด้วย quaternion ผกผันของกลุ่ม spin ในโลก
   const axisPoint = new Vector3()
   const capPoint = new Vector3()
   const toCamera = new Vector3()
+  const letterScale = new Vector3()
+  const facing = new Quaternion()
+  const spinInverse = new Matrix4()
+  const letterCounts: Record<Base, number> = { A: 0, T: 0, C: 0, G: 0 }
   function updateLetters() {
     if (!built) return
-    const R = built.radius
+    const { radius: R, capCenters, capBases, pairs, letters } = built
     const threshold = R * 0.2
     const lift = (CAP_RADIUS + CAP_DEPTH) * R
-    built.letters.forEach((sprite, k) => {
-      capPoint.copy(built!.capCenters[k])
-      spin.localToWorld(capPoint)
-      axisPoint.set(built!.pairs[Math.floor(k / 2)].x, 0, 0)
-      spin.localToWorld(axisPoint)
-      sprite.visible = capPoint.z - axisPoint.z > threshold
-      if (!sprite.visible) return
+    spin.getWorldQuaternion(facing).invert()
+    spinInverse.copy(spin.matrixWorld).invert()
+    for (const b of BASES) letterCounts[b] = 0
+    for (let k = 0; k < capCenters.length; k++) {
+      const pair = k >> 1
+      capPoint.copy(capCenters[k]).applyMatrix4(spin.matrixWorld)
+      axisPoint.set(pairs[pair].x, 0, 0).applyMatrix4(spin.matrixWorld)
+      if (capPoint.z - axisPoint.z <= threshold) continue
       toCamera.subVectors(camera.position, capPoint).normalize()
-      capPoint.addScaledVector(toCamera, lift)
-      sprite.position.copy(spin.worldToLocal(capPoint))
-    })
+      capPoint.addScaledVector(toCamera, lift).applyMatrix4(spinInverse)
+      const size = (pair === hoveredPair ? LETTER_HOVER_SCALE : 1) * LETTER_SIZE * R
+      tmpMatrix.compose(capPoint, facing, letterScale.set(size, size, 1))
+      const base = capBases[k]
+      letters[base].setMatrixAt(letterCounts[base]++, tmpMatrix)
+    }
+    for (const b of BASES) {
+      letters[b].count = letterCounts[b]
+      letters[b].instanceMatrix.needsUpdate = true
+    }
   }
 
   function updateHover() {
@@ -601,15 +603,68 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
   }
 
   function render() {
+    if (!compiled || disposed) return
     tilt.updateMatrixWorld(true)
     updateLetters()
     renderer.render(scene, camera)
+  }
+
+  // หลัง build แรก: ส่งคอมไพล์ทุกวัสดุในฉาก (ทุกชิ้นส่วนต้องอยู่ในฉากแล้ว — program ต่างกันตาม instancing/สีต่ออินสแตนซ์)
+  // เสร็จแล้ววาดเฟรมแรกเสมอ (reduced motion ไม่มี rAF; resize/เปลี่ยนธีมระหว่างรอก็ได้ผลในเฟรมนี้) แล้วค่อย resolve ready
+  // dispose ระหว่างรอ: renderer.dispose() ล้างสถานะวัสดุ compileAsync จึง resolve เองในรอบตรวจถัดไป ไม่ค้าง
+  // เครื่องที่ไม่มี KHR_parallel_shader_compile คอมไพล์แบบปกติ (ผลเท่ากัน แต่ compileAsync จะเตือนใน console)
+  function compileOnce() {
+    if (compileStarted) return
+    compileStarted = true
+    Promise.resolve()
+      .then(() => {
+        if (renderer.extensions.has('KHR_parallel_shader_compile')) return renderer.compileAsync(scene, camera)
+        renderer.compile(scene, camera)
+      })
+      .then(() => {
+        if (disposed) return
+        compiled = true
+        render()
+        resolveReady()
+      })
+      .catch((err: unknown) => rejectReady(err))
+  }
+
+  // pixel ratio = ของจอ แต่ไม่เกิน DPR_CAP และเพดานที่ลดลงอัตโนมัติ (adaptiveCap) — ทุก resize ใช้ค่านี้ ไม่คืนความละเอียดเต็มเอง
+  function applySize() {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP, adaptiveCap))
+    renderer.setSize(width, height, false)
+    adaptWarmup = ADAPT_WARMUP_FRAMES
+  }
+
+  // วัดระยะห่างเฟรมจริง (ไม่ใช่ dt ที่ถูกตัด) ทีละช่วง ADAPT_WINDOW_MS ช้าเกิน → ลด pixel ratio หนึ่งขั้น
+  function adaptQuality(now: number) {
+    if (adaptWarmup > 0) {
+      adaptWarmup--
+      adaptStart = now
+      adaptFrames = 0
+      return
+    }
+    adaptFrames++
+    const elapsed = now - adaptStart
+    if (elapsed < ADAPT_WINDOW_MS) return
+    adaptStart = now
+    const average = elapsed / adaptFrames
+    adaptFrames = 0
+    if (average <= SLOW_FRAME_MS) return
+    const current = renderer.getPixelRatio()
+    const next = DPR_STEPS.find((step) => step < current - 0.01)
+    if (next === undefined) return
+    adaptiveCap = next
+    applySize()
+    render()
   }
 
   function tick(now: number) {
     frame = requestAnimationFrame(tick)
     const dt = lastTime ? Math.min((now - lastTime) / 1000, 0.05) : 0
     lastTime = now
+    if (compiled) adaptQuality(now)
 
     impulse *= Math.exp(-dt * 1.4)
     spinAngle += dt * (IDLE_SPIN + impulse)
@@ -626,8 +681,9 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
   }
 
   function start() {
-    if (frame || reducedMotion || !active) return
+    if (frame || reducedMotion || !active || disposed) return
     lastTime = 0
+    adaptWarmup = ADAPT_WARMUP_FRAMES
     frame = requestAnimationFrame(tick)
   }
 
@@ -660,6 +716,7 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
   applyMotionMode()
 
   return {
+    ready,
     setPalette(next) {
       applyPalette(next)
       if (reducedMotion || !active) render()
@@ -678,24 +735,23 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
       if (reducedMotion) return
       impulse = Math.min(impulse + 3, MAX_IMPULSE)
     },
-    resize(width, height) {
-      if (width <= 0 || height <= 0) return
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP))
-      renderer.setSize(width, height, false)
+    resize(nextWidth, nextHeight) {
+      if (nextWidth <= 0 || nextHeight <= 0 || disposed) return
+      width = nextWidth
+      height = nextHeight
+      applySize()
       camera.aspect = width / height
       camera.updateProjectionMatrix()
 
-      // เกลียวพาดผ่านกลางกรอบ canvas ยาวจนชนขอบทั้งสองด้าน
-      // - แผงแนวตั้ง (ซ้ายของจอกว้าง): ตามเส้นทแยงมุมซ้ายบน→ขวาล่าง มุมซ้ายล่างจึงว่างให้ชื่อ MyHis
-      // - แผงแนวนอน (แถบบนของมือถือ): เกือบนอน ยิ่งกรอบกว้างยิ่งชันน้อยลง ให้ออกทางขอบซ้าย-ขวาเป็นหลัก
-      //   (ขอบล่างของ canvas บนมือถืออยู่เหนือชื่อ ไม่ใช่ขอบแผง)
-      const angle = camera.aspect < 1 ? -Math.atan(1 / camera.aspect) : -Math.min(0.2, 0.3 / camera.aspect)
+      // เกลียวพาดผ่านกลางกรอบ canvas ยาวจนชนขอบทั้งสองด้าน (มุม/ความหนา/ความยาว: helixFit.ts)
+      const angle = panelAngle(camera.aspect)
       diag.rotation.z = angle
       const radius = helixRadius(camera.aspect, angle)
       const pairs = pairsToReachEdges(camera.aspect, angle, radius)
       if (!built || built.pairs.length !== pairs || Math.abs(built.radius - radius) / radius > 0.02) {
         build(radius, pairs)
       }
+      compileOnce()
       render()
     },
     setReducedMotion(reduced) {
@@ -708,9 +764,11 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
       else stop()
     },
     dispose() {
+      disposed = true
       stop()
       canvas.removeEventListener('webglcontextlost', onContextLost)
       disposeBuilt()
+      letterGeometry.dispose()
       backboneMaterial.dispose()
       shellBackMaterial.dispose()
       shellFrontMaterial.dispose()

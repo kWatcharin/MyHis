@@ -37,8 +37,8 @@
   ทุกมุมหมุนและมุมเอียงตามเมาส์ (คิด perspective) จึงไม่เห็นปลายท่อ; แผงแนวตั้ง (ซ้ายของจอกว้าง) พาดเส้นทแยงมุม
   ซ้ายบน→ขวาล่าง (มุมซ้ายล่างที่มีชื่อ MyHis ว่าง), แผงแนวนอน (แถบบนมือถือ) เกือบนอน (ไม่เกิน -0.2 rad ยิ่งกว้างยิ่งชันน้อย)
   อยากให้หนาขึ้น/บางลงปรับ `THICKNESS_PAIRS` (น้อย = หนา)
-- ตัวอักษรบนหัวเบสเป็น sprite ที่ถูกยกมาหน้าหัวไปทางกล้องทุกเฟรมและทดสอบความลึกตามปกติ (ท่อที่อยู่หน้าบังตัวอักษรได้ถูกต้อง)
-  แสดงเฉพาะครึ่งหน้าของเกลียว
+- ตัวอักษรบนหัวเบสเป็นแผ่นสี่เหลี่ยมขนานจอ (แบบ sprite แต่วาดเป็น `InstancedMesh` ชุดละตัวอักษร) ถูกยกมาหน้าหัวไปทางกล้อง
+  ทุกเฟรมและทดสอบความลึกตามปกติ (ท่อที่อยู่หน้าบังตัวอักษรได้ถูกต้อง) แสดงเฉพาะครึ่งหน้าของเกลียว
 - **การตอบสนอง** (พิกัดเมาส์เทียบกับกรอบ canvas ของแผง ไม่ใช่ทั้งหน้าต่าง):
   | การกระทำ | ผล |
   |---|---|
@@ -87,8 +87,15 @@ frontend/src/
    ├─ EntryLayout.tsx                    โครงหน้าทางเข้าสองฝั่ง (แผงเกลียว + ชื่อ / เนื้อหา)
    ├─ VitalsBand.tsx                     หัวการ์ดแบบจอ monitor (ข้อ 8)
    ├─ MedicalBackdrop.tsx                component React: canvas + lifecycle + event + fallback (ไม่ import three ตรง ๆ)
-   └─ dnaHelixScene.ts                   Three.js ล้วน: createDnaHelixScene(canvas, options) → HelixScene
+   ├─ dnaHelixScene.ts                   Three.js ล้วน: createDnaHelixScene(canvas, options) → HelixScene
+   └─ helixFit.ts                        คณิตจัดขนาด/วางเกลียว (มุม, ความหนา, จำนวนคู่เบส) ไม่แตะ DOM/WebGL
+frontend/tests/helixFit.test.ts          unit test ของ helixFit.ts (`bun test` ในโฟลเดอร์ frontend)
 ```
+
+**Test** (`cd frontend && bun test`, ใช้ test runner ในตัวของ Bun ไม่มี dependency เพิ่ม): ตรวจ `helixFit.ts` แบบอิสระจากสูตรในโค้ด
+ประกอบ `Group` (tilt ⊃ diag) + `PerspectiveCamera` จริงแล้วฉายด้วย `Vector3.project()` ที่หลายสัดส่วนกรอบและทุกมุมเอียงสุดขอบ:
+ช่วง `THICKNESS_PAIRS` พอดีกรอบ `FIT_MARGIN`, ปลายท่อพ้นกรอบเสมอและจำนวนคู่เบสน้อยสุด, มุมทแยง/เกือบนอน, ตำแหน่งคู่เบสสมมาตร
+ไฟล์ test อยู่นอก `src/` เพราะ tsconfig ไม่มี type ของ `bun:test` (tsc/build ไม่แตะ) — แก้คณิตใน `helixFit.ts` ต้องรัน test ทุกครั้ง
 
 **การใช้ในหน้า** (ดู `features/auth/LoginPage.tsx`, `features/registration/RegisterPage.tsx`):
 
@@ -109,8 +116,9 @@ frontend/src/
   ตัวเดิม ซึ่ง `dispose()` สั่ง `forceContextLoss()` ไปแล้ว เกลียวอาจว่าง/หายจนกว่าจะรีโหลดหน้า ไม่ใช่บั๊กของ production
   (production mount ใหม่ได้ canvas ใหม่ทุกครั้ง)
 
-**API ของฉาก** (`HelixScene`): `setPalette`, `setPointer(ndcX, ndcY)`, `clearPointer`, `impulse`, `resize(w, h)`,
-`setReducedMotion`, `setActive` (false = หยุด rAF), `dispose`
+**API ของฉาก** (`HelixScene`): `ready` (Promise: คอมไพล์ shader เสร็จ + วาดเฟรมแรกแล้ว — เริ่มหลัง `resize` ด้วยขนาดจริงครั้งแรก),
+`setPalette`, `setPointer(ndcX, ndcY)`, `clearPointer`, `impulse`, `resize(w, h)`, `setReducedMotion`,
+`setActive` (false = หยุด rAF), `dispose`
 
 **เพิ่มฉากใหม่**: สร้าง `components/backdrop/<ชื่อ>Scene.ts` ที่ export ฟังก์ชัน `create…Scene(canvas, { reducedMotion, palette })`
 คืน interface เดียวกัน แล้วให้ `MedicalBackdrop` รับ prop เลือกฉาก (ใช้ `import()` แยกต่อฉาก ทุกฉากต้องอยู่ใน chunk ของตัวเอง)
@@ -118,17 +126,29 @@ frontend/src/
 
 ## 6. งบประสิทธิภาพ
 
-- `three` โหลดด้วย dynamic import ตอน mount เท่านั้น → chunk `dnaHelixScene-*.js` (~566 kB / 141 kB gzip) ไม่อยู่ใน
-  `index-*.js` ตรวจหลัง build ทุกครั้งที่แก้ (`grep -c forceContextLoss dist/assets/index-*.js` ต้องได้ 0)
-  **ห้าม import อะไรจาก `three` หรือ `dnaHelixScene.ts` แบบ static** นอกจาก `import type`
+- `three` โหลดด้วย dynamic import ตอน mount เท่านั้น → chunk `dnaHelixScene-*.js` (~559 kB / 140 kB gzip) ไม่อยู่ใน
+  `index-*.js` **ห้าม import อะไรจาก `three`, `dnaHelixScene.ts` หรือ `helixFit.ts` แบบ static** นอกจาก `import type`
+  ตรวจหลัง build ทุกครั้งที่แก้: `grep -c applyAxisAngle dist/assets/index-*.js` ต้องได้ 0 (ชื่อ method ของ `Vector3` ไม่ถูกย่อ
+  จับได้แม้หลุดมาแค่ `helixFit.ts` ซึ่งใช้แค่ Vector3/Euler — grep `forceContextLoss` แบบเดิมจับกรณีนี้ไม่ได้)
 - geometry สร้างตามขนาดแผง (ท่อ 2 เส้น เส้นละ 3 ชั้น: แกน + เปลือกหลัง + เปลือกหน้า, `InstancedMesh` 5 ชุด: แท่ง, หัว,
-  แกนแท่ง, แกนหัว, ขีดพันธะ) สร้างใหม่เฉพาะตอน resize ที่รัศมีหรือจำนวนคู่เบสเปลี่ยน (รัศมีเปลี่ยนเกิน 2%)
-  ต่อเฟรมแค่หมุนกลุ่ม + เอียงตามเมาส์ + จัดตำแหน่งตัวอักษร (sprite 2 ตัวต่อคู่เบส ราว 90 ตัวบน 1440×900 แสดงเฉพาะครึ่งหน้า)
-  + raycast เฉพาะเมื่อเมาส์ขยับ — เกลียวยาวชนขอบจึงมีคู่เบสมากกว่าแบบเห็นทั้งเกลียว (เพดาน `MAX_PAIRS` = 120)
+  แกนแท่ง, แกนหัว, ขีดพันธะ + ตัวอักษร 4 ชุด) สร้างใหม่เฉพาะตอน resize ที่รัศมีหรือจำนวนคู่เบสเปลี่ยน (รัศมีเปลี่ยนเกิน 2%)
+  ต่อเฟรมแค่หมุนกลุ่ม + เอียงตามเมาส์ + จัดตำแหน่งตัวอักษร (2 ตัวต่อคู่เบส ราว 90 ตัวบน 1440×900 เขียนลง instance เฉพาะ
+  ครึ่งหน้า) + raycast เฉพาะเมื่อเมาส์ขยับ — เกลียวยาวชนขอบจึงมีคู่เบสมากกว่าแบบเห็นทั้งเกลียว (เพดาน `MAX_PAIRS` = 120)
+- **draw call ~15 ต่อเฟรม** (ท่อ 6 + instanced 5 + ตัวอักษร 4) ตัวอักษรเคยเป็น `Sprite` ตัวละ 1 draw call (รวม ~29)
+- **คอมไพล์ shader ไม่บล็อก:** หลัง build แรก `renderer.compileAsync()` (`KHR_parallel_shader_compile`; เครื่องที่ไม่มี
+  extension ใช้ `compile()` ปกติ) ก่อนเสร็จไม่วาด เสร็จแล้ววาดเฟรมแรกแล้ว `ready` resolve → `MedicalBackdrop` ค่อยเฟดเข้า
+  (เกลียวจึงจางเข้าช้ากว่าเดิมเล็กน้อย แลกกับ main thread ว่างกว่าตอนเปิดหน้า)
 - `antialias: true` (วัตถุทึบต้องมีขอบเรียบ), `powerPreference: 'low-power'`, pixel ratio ≤ 2
+- **ลดคุณภาพอัตโนมัติเฉพาะเครื่องที่ช้า** (ผู้ใช้อนุญาต 2026-12-02): ระยะห่างเฟรมเฉลี่ยช่วง 2 วิ (rAF ดิบ ข้าม 30 เฟรมแรกหลัง
+  เริ่ม/resize) ช้ากว่า 20 ms (<50fps) → ลด pixel ratio 2 → 1.5 → 1.25 → 1 ไม่ปรับกลับขึ้น; resize ใช้เพดานที่ลดแล้ว
+  ไม่คืนความละเอียดเต็ม ช่วยเรื่อง fill rate ของ GPU (ไม่ได้ลดงาน main thread) เครื่องที่จำกัด 30fps (โหมดประหยัดพลังงาน) จะถูกลดถึง 1 ด้วย
 - Chrome แบบ headless (SwiftShader, เรนเดอร์ด้วย CPU) ใช้เวลาคอมไพล์ shader ของวัสดุมีแสงหลายวินาที เกลียวจึงจางเข้าช้าตอนเทส
-  ภาพหน้าจออัตโนมัติ (รอ ~10 วินาที) — บนเครื่องจริงที่มี GPU เร็วกว่านั้นมาก
-- หยุด rAF เมื่อแท็บซ่อน (`visibilitychange`); context หาย (`webglcontextlost`) → หยุดวาด
+  ภาพหน้าจออัตโนมัติ (รอ ~10 วินาที) — บนเครื่องจริงที่มี GPU เร็วกว่านั้นมาก; SwiftShader ช้าจนลดถึง pixel ratio 1 เสมอ
+- หยุด rAF เมื่อแท็บซ่อน (`visibilitychange`) หรือ canvas พ้นจอ (`IntersectionObserver`); context หาย (`webglcontextlost`) → หยุดวาด
+- ผลวัด 2026-12-02 (Chrome + Intel Iris Xe, หน้า login 1440×900; มือถือ 390×844 DPR 2 + CPU ช้าลง 4×): 60fps ทั้งคู่,
+  JS ต่อเฟรม (median) desktop 0.6 → 0.4 ms, มือถือ 3.5 → 2.0–3.2 ms; long task ยาวสุดช่วงโหลด desktop ~120–150 → 60–90 ms,
+  มือถือ ~380–450 → 270–310 ms (ผลรวมทุกข้อข้างบน วัดรอบละ 2 ครั้ง ยังไม่ได้แยกว่า long task ที่เหลือมาจากอะไร);
+  ลากขนาดหน้าต่างไม่มี long task
 - ออกจากหน้า → `dispose()` ปล่อย geometry/material/renderer แล้ว `forceContextLoss()` (กัน WebGL context สะสมจากการเข้า-ออก
   หน้าซ้ำ เบราว์เซอร์จำกัดจำนวน context ต่อหน้า)
 - ไม่ต้องแก้ CSP (`frontend/Caddyfile`): chunk โหลดจาก `'self'`, Three.js ไม่ใช้ eval/worker
@@ -138,7 +158,8 @@ frontend/src/
 - canvas เป็น `aria-hidden` และ `pointer-events-none` ฟังเมาส์ที่ `window` (ตัดสินด้วยกรอบของ canvas) ฟอร์ม/Turnstile คลิกได้ตามปกติ
 - `prefers-reduced-motion: reduce` → วาดเฟรมเดียวแบบนิ่ง: ไม่หมุน ไม่เอียง ไม่คลายเกลียว ไม่ส่าย ไม่ตอบสนองเมาส์
   (วาดใหม่เฉพาะตอน resize/เปลี่ยนธีม) และฟังการเปลี่ยน setting ระหว่างเปิดหน้า
-- canvas เริ่มที่ opacity 0 แล้วจางเข้า 700ms เมื่อฉากพร้อม ระหว่างโหลดเห็นแผงพื้นเรียบ ไม่มีกระพริบ
+- canvas เริ่มที่ opacity 0 แล้วจางเข้า 700ms เมื่อฉากพร้อม (`ready`: คอมไพล์ shader + วาดเฟรมแรกแล้ว รวมโหมด reduced motion)
+  ระหว่างโหลดเห็นแผงพื้นเรียบ ไม่มีกระพริบ
 - ไม่มี WebGL / สร้าง renderer ไม่ได้ / chunk โหลดไม่สำเร็จ → ถอด canvas ออก เหลือแผงพื้นเรียบ `bg-sidebar` หน้าใช้งานได้ปกติ
 
 ## 8. การ์ดแบบจอ monitor (`components/backdrop/VitalsBand.tsx`)
@@ -164,7 +185,7 @@ frontend/src/
 
 - [ ] หน้านั้นอยู่ในกลุ่ม "ใช้ได้" ของข้อ 1
 - [ ] ใช้ `EntryLayout` + การ์ด (`pt-0` + `VitalsBand` เป็นลูกตัวแรกถ้าใช้แถบ monitor แบบหน้าลงทะเบียน), h1 ในหัวการ์ด, ช่องกรอก/ปุ่ม `h-10`
-- [ ] `bun run build` แล้ว three ยังอยู่ใน chunk แยก
+- [ ] `bun run build` แล้ว three ยังอยู่ใน chunk แยก (`grep -c applyAxisAngle dist/assets/index-*.js` = 0), แก้ `helixFit.ts` แล้ว `bun test` ผ่าน
 - [ ] ดูด้วยตาทั้ง 3 ธีม (light / dark / ocean) ที่ 360–390px และ 1440px: เกลียวในแผงชัด, สีตรงกับปุ่ม, เกลียวพาดกลางแผงชนขอบทั้งสองด้าน ไม่เห็นปลายท่อ และไม่ทับชื่อ MyHis
 - [ ] ลอง reduced motion (DevTools → Rendering → Emulate CSS media feature) ได้เฟรมนิ่ง
 - [ ] ขยับเมาส์ในแผงแล้วเกลียวตอบสนองตรงตำแหน่ง, ขยับเมาส์ในฝั่งฟอร์มแล้วเกลียวกลับเข้าที่
