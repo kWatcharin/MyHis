@@ -176,6 +176,10 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo fmt
 
+# frontend (ใน frontend/)
+node_modules/.bin/tsc -b && bun run lint && bun run build
+bun test                       # unit test (tests/ — ตอนนี้มีคณิตจัดขนาดเกลียว DNA ของหน้า login)
+
 # chatbot (ใน chatbot/) — pyrefly ต้องผ่านก่อนรันทุกครั้ง
 uv sync
 uv run ruff format && uv run ruff check
