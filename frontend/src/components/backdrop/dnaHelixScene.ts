@@ -4,7 +4,7 @@
 //
 // แบบจำลองเกลียวคู่แบบ "ภาพประกอบการแพทย์" (ผู้ใช้ให้ภาพอ้างอิง 2026-11-24): เส้นหลัก (sugar-phosphate backbone) เป็นท่อแก้วโปร่งแสง (แกนเล็กกลาง + เปลือกใส ขอบเรือง fresnel ไล่สีตามความยาว)
 // สองเส้น, คู่เบสเป็นแท่งแก้วสีตามชนิดเบส (A/T/C/G) ปลายแท่งเป็นหัวหกเหลี่ยมมีตัวอักษร, กลางคู่เบสเป็นพันธะไฮโดรเจนเส้นประ
-// (A–T 2 เส้น, C–G 3 เส้น) สองสายห่างกันเชิงมุม ~0.8π จึงเห็นร่องใหญ่/ร่องเล็กชัด เกลียวใหญ่เต็มแผง เห็นราว 2–3 รอบ
+// (A–T 2 เส้น, C–G 3 เส้น) สองสายห่างกันเชิงมุม ~0.8π จึงเห็นร่องใหญ่/ร่องเล็กชัด เกลียวพาดผ่านกลางกรอบ ยาวจนชนขอบทั้งสองด้าน
 // geometry สร้างตามขนาดแผง (สร้างใหม่ตอน resize เท่านั้น) ต่อเฟรมแค่หมุนกลุ่ม + เอียงตามเมาส์ + อัปเดตการมองเห็นตัวอักษร
 
 import {
@@ -16,6 +16,7 @@ import {
   Curve,
   CylinderGeometry,
   DirectionalLight,
+  Euler,
   FrontSide,
   Group,
   HemisphereLight,
@@ -76,6 +77,8 @@ export interface HelixScene {
 // สัดส่วนทั้งหมดเทียบกับรัศมีเกลียว R (ตามภาพอ้างอิง: ระยะเกลียวต่อรอบ ≈ 1.7 เท่าของเส้นผ่านศูนย์กลาง เหมือน B-DNA จริง)
 const PITCH = 3.4
 const PAIRS_PER_TURN = 10
+const THICKNESS_PAIRS = 20 // ความหนา: ช่วง 2 รอบกินพื้นที่ในกรอบพอดี (helixRadius)
+const MAX_PAIRS = 120 // เพดานกันกรอบสัดส่วนผิดปกติ
 const STRAND_OFFSET = Math.PI * 0.8
 const BACKBONE_RADIUS = 0.2
 const STICK_RADIUS = 0.085
@@ -90,6 +93,11 @@ const CAMERA_FOV = 35
 const IDLE_SPIN = 0.12 // rad/s
 const MAX_IMPULSE = 5
 const DPR_CAP = 2
+const TILT_YAW = 0.25 // rad เอียงตามเมาส์สุดขอบแผง (ซ้าย-ขวา / บน-ล่าง)
+const TILT_PITCH = 0.18
+const FIT_MARGIN = 0.92 // สัดส่วนของครึ่งกรอบที่ช่วง THICKNESS_PAIRS ใช้ใน helixRadius
+const END_SAMPLES = 24 // จุดตรวจต่อวงปลายใน forEachEndPoint
+const HALF_FOV_TAN = Math.tan(((CAMERA_FOV / 2) * Math.PI) / 180)
 
 type Base = 'A' | 'T' | 'C' | 'G'
 const PARTNER: Record<Base, Base> = { A: 'T', T: 'A', C: 'G', G: 'C' }
@@ -143,6 +151,57 @@ function letterTexture(letter: Base): CanvasTexture {
 
 const UP = new Vector3(0, 1, 0)
 const X_AXIS = new Vector3(1, 0, 0)
+const Z_AXIS = new Vector3(0, 0, 1)
+
+// จุดบนวงปลายทั้งสองของเกลียว (ครึ่งยาว halfLength, รัศมีวง ringRadius) หลังเอียงตามแผง (angle) และเอียงตามเมาส์สุดมุมทุกแบบ
+// วงปลายครอบทุกมุมหมุนรอบแกน จึงใช้ตรวจได้ว่าช่วงเกลียวนั้นอยู่ในกรอบหรือพ้นกรอบ
+function forEachEndPoint(angle: number, halfLength: number, ringRadius: number, visit: (point: Vector3) => void) {
+  const tilt = new Euler()
+  const point = new Vector3()
+  for (const pitch of [-TILT_PITCH, 0, TILT_PITCH]) {
+    for (const yaw of [-TILT_YAW, 0, TILT_YAW]) {
+      tilt.set(pitch, yaw, 0)
+      for (let i = 0; i < END_SAMPLES * 2; i++) {
+        const a = (Math.floor(i / 2) / END_SAMPLES) * Math.PI * 2
+        const x = i % 2 === 0 ? -halfLength : halfLength
+        point.set(x, ringRadius * Math.cos(a), ringRadius * Math.sin(a))
+        visit(point.applyAxisAngle(Z_AXIS, angle).applyEuler(tilt))
+      }
+    }
+  }
+}
+
+// ความหนาของเกลียว: รัศมี R ที่ใหญ่สุดที่ช่วง THICKNESS_PAIRS คู่เบสยังอยู่ในกรอบ (เหลือขอบ FIT_MARGIN) คิด perspective:
+// จุด R·p ฉายอยู่ในกรอบเมื่อ R·|p.x| ≤ limit·(D − R·p.z) หรือ R ≤ limit·D / (|p.x| + limit·p.z) (แกน y เหมือนกัน)
+function helixRadius(aspect: number, angle: number): number {
+  const limitY = HALF_FOV_TAN * FIT_MARGIN
+  const limitX = limitY * aspect
+  // หน่วยต่อ R = 1: ครึ่งความยาวช่วงรวมความหนาท่อ และรัศมีนอกสุดรวมความหนาท่อ
+  const halfLength = (THICKNESS_PAIRS * PITCH) / PAIRS_PER_TURN / 2 + BACKBONE_RADIUS
+  let radius = Infinity
+  forEachEndPoint(angle, halfLength, 1 + BACKBONE_RADIUS, (p) => {
+    const reachX = Math.abs(p.x) + limitX * p.z
+    const reachY = Math.abs(p.y) + limitY * p.z
+    if (reachX > 0) radius = Math.min(radius, (limitX * CAMERA_DISTANCE) / reachX)
+    if (reachY > 0) radius = Math.min(radius, (limitY * CAMERA_DISTANCE) / reachY)
+  })
+  return radius
+}
+
+// จำนวนคู่เบสน้อยสุดที่ปลายเกลียวทั้งสองพ้นกรอบทุกมุมหมุนและมุมเอียง: เส้นจึงชนขอบแผงเสมอ ไม่เห็นปลายท่อ
+function pairsToReachEdges(aspect: number, angle: number, radius: number): number {
+  const spacing = (PITCH * radius) / PAIRS_PER_TURN
+  const tube = BACKBONE_RADIUS * radius
+  for (let pairs = THICKNESS_PAIRS; pairs < MAX_PAIRS; pairs += 2) {
+    let hidden = true
+    forEachEndPoint(angle, (pairs * spacing) / 2, radius, (p) => {
+      const halfH = HALF_FOV_TAN * (CAMERA_DISTANCE - p.z)
+      if (Math.abs(p.x) - tube < halfH * aspect && Math.abs(p.y) - tube < halfH) hidden = false
+    })
+    if (hidden) return pairs
+  }
+  return MAX_PAIRS
+}
 
 interface PairInfo {
   x: number
@@ -390,9 +449,11 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
     built = null
   }
 
-  function build(radius: number, length: number) {
+  function build(radius: number, count: number) {
     disposeBuilt()
     const R = radius
+    const spacing = (PITCH * R) / PAIRS_PER_TURN
+    const length = count * spacing
 
     const tubes: Mesh[] = []
     for (const phase of [0, STRAND_OFFSET]) {
@@ -411,8 +472,6 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
       tubes.push(core, shellBack, shellFront)
     }
 
-    const spacing = (PITCH * R) / PAIRS_PER_TURN
-    const count = Math.floor(length / spacing)
     const pairs: PairInfo[] = []
     for (let i = 0; i < count; i++) {
       const base = baseAt(i)
@@ -559,8 +618,8 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
     // damping แบบ exponential — ลื่นเท่ากันทุก frame rate
     const ease = 1 - Math.exp(-dt * 3)
     const strength = pointerActive ? 1 : 0
-    tilt.rotation.y += (pointerNdc.x * 0.25 * strength - tilt.rotation.y) * ease
-    tilt.rotation.x += (-pointerNdc.y * 0.18 * strength - tilt.rotation.x) * ease
+    tilt.rotation.y += (pointerNdc.x * TILT_YAW * strength - tilt.rotation.y) * ease
+    tilt.rotation.x += (-pointerNdc.y * TILT_PITCH * strength - tilt.rotation.x) * ease
     tilt.updateMatrixWorld(true)
     updateHover()
     render()
@@ -626,19 +685,16 @@ export function createDnaHelixScene(canvas: HTMLCanvasElement, options: HelixSce
       camera.aspect = width / height
       camera.updateProjectionMatrix()
 
-      // ขนาดพื้นที่ที่มองเห็นที่ z = 0
-      // - แผงแนวตั้ง (ซ้ายของจอกว้าง): เกลียวใหญ่ราว 40% ของความกว้างแผง (เหมือนภาพอ้างอิง) พาดตามเส้นทแยงซ้ายบน→ขวาล่าง
-      //   ชื่อ my-his มุมซ้ายล่างจึงว่าง
-      // - แผงแนวนอน (แถบบนของมือถือ): เกลียวเล็กลงและเกือบนอน อยู่ครึ่งบนของแถบ ไม่ทับชื่อ/คำโปรยที่ชิดล่าง
-      const visibleH = 2 * Math.tan(((CAMERA_FOV / 2) * Math.PI) / 180) * CAMERA_DISTANCE
-      const visibleW = visibleH * camera.aspect
-      const portrait = camera.aspect < 1
-      const radius = portrait ? visibleW * 0.2 : visibleH * 0.15
-      const length = Math.hypot(visibleW, visibleH) * 1.25
-      diag.rotation.z = portrait ? -Math.atan2(visibleH, visibleW) : -0.2
-      diag.position.y = portrait ? 0 : visibleH * 0.2
-      if (!built || Math.abs(built.radius - radius) / radius > 0.02 || !built.pairs.length) {
-        build(radius, length)
+      // เกลียวพาดผ่านกลางกรอบ canvas ยาวจนชนขอบทั้งสองด้าน
+      // - แผงแนวตั้ง (ซ้ายของจอกว้าง): ตามเส้นทแยงมุมซ้ายบน→ขวาล่าง มุมซ้ายล่างจึงว่างให้ชื่อ MyHis
+      // - แผงแนวนอน (แถบบนของมือถือ): เกือบนอน ยิ่งกรอบกว้างยิ่งชันน้อยลง ให้ออกทางขอบซ้าย-ขวาเป็นหลัก
+      //   (ขอบล่างของ canvas บนมือถืออยู่เหนือชื่อ ไม่ใช่ขอบแผง)
+      const angle = camera.aspect < 1 ? -Math.atan(1 / camera.aspect) : -Math.min(0.2, 0.3 / camera.aspect)
+      diag.rotation.z = angle
+      const radius = helixRadius(camera.aspect, angle)
+      const pairs = pairsToReachEdges(camera.aspect, angle, radius)
+      if (!built || built.pairs.length !== pairs || Math.abs(built.radius - radius) / radius > 0.02) {
+        build(radius, pairs)
       }
       render()
     },
