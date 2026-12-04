@@ -142,7 +142,8 @@ primary key คือ (`user_id`, `role_id`) ต้องมี index บน `ro
 `user.view`), "Lab" (นัดหมายแล็ป — ต้อง `lab_visit.view`), "สิทธิ์" (การตั้งค่าเพจ, การตั้งค่า role) และ "การตั้งค่า"
 (หน้า master: ปีงบประมาณ, โรค, คำนำหน้า, สัญชาติ, กลุ่มคนไข้, แลป + master คลัง ตั้งค่าหมวดคลัง / ตั้งค่าหน่วยนับ /
 ตั้งค่ารายการคลัง ที่ migration `20261026100000_inventory_masters.sql` ต่อท้ายกลุ่มโดยไม่ขยับลำดับเดิม) และ "คลัง"
-(รับเข้า `/stock/receipts` — ต้อง `stock_receipt.view`; migration `20261028100000_stock_receipts.sql` ต่อท้ายเมนูชั้นบน)
+(รับเข้า `/stock/receipts` — ต้อง `stock_receipt.view`; migration `20261028100000_stock_receipts.sql` ต่อท้ายเมนูชั้นบน
+และเบิกจ่าย `/stock/issues` — ต้อง `stock_issue.view`; migration `20261102100000_stock_issues.sql` ต่อจากรับเข้าในกลุ่มเดียวกัน)
 — admin ย้าย/เปลี่ยนชื่อเพจหลักเองได้ผ่านหน้าการตั้งค่าเพจ
 
 **ไม่มี `is_system`** ต่างจาก `roles` โดยตั้งใจ — `is_system` บน `roles` มีไว้กัน role `admin`/`nurse`
@@ -226,7 +227,7 @@ index บน `user_id` — ลิงก์ "ใช้ได้" = `used_at` แ�
 |---|---|---|
 | id | bigserial | |
 | actor_user_id | integer | FK ไป `users.id` (on delete set null), null ได้ กรณี login ล้มเหลวที่ไม่รู้ว่าใคร |
-| action | text | เข้า/ออก: `login_succeeded`, `login_failed`, `logout`, `logout_all` — การใช้งาน: `<ชนิด>_created/_updated/_deleted` ของทุกหน้า (`patient`, `lab_visit_group`, `lab_visit`, `user`, `role`, `page`, `budget_year`, `disease`, `prename`, `nationality`, `patient_group`, `lab`, `item_category`, `item_unit`, `item`), `stock_receipt_created/_updated/_cancelled` (ใบรับเข้า — ยกเลิก = ลงรายการกลับยอด ไม่ลบแถว), `lab_visit_group_exported`, `user_activated/deactivated/roles_replaced/password_reset`, `user_registered`, `user_password_set`, `password_changed`, `password_change_failed` (ใส่รหัสปัจจุบันผิดตอนเปลี่ยนรหัส — ไม่มี target_id), `page_order_updated` (ลากจัดลำดับเพจทั้งระดับ — metadata `label` = ชื่อหัวข้อกลุ่มหรือ "เมนูชั้นบน" (ไม่มี target_id), details `order` = ชื่อเพจตามลำดับเดิม→ใหม่), `sql_executed` (หน้า SQL — target_type `sql` ไม่มี target_id) |
+| action | text | เข้า/ออก: `login_succeeded`, `login_failed`, `logout`, `logout_all` — การใช้งาน: `<ชนิด>_created/_updated/_deleted` ของทุกหน้า (`patient`, `lab_visit_group`, `lab_visit`, `user`, `role`, `page`, `budget_year`, `disease`, `prename`, `nationality`, `patient_group`, `lab`, `item_category`, `item_unit`, `item`), `stock_receipt_created/_updated/_cancelled` (ใบรับเข้า — ยกเลิก = ลงรายการกลับยอด ไม่ลบแถว), `stock_issue_created/_updated/_cancelled` (ใบเบิก — แบบเดียวกัน), `lab_visit_group_exported`, `user_activated/deactivated/roles_replaced/password_reset`, `user_registered`, `user_password_set`, `password_changed`, `password_change_failed` (ใส่รหัสปัจจุบันผิดตอนเปลี่ยนรหัส — ไม่มี target_id), `page_order_updated` (ลากจัดลำดับเพจทั้งระดับ — metadata `label` = ชื่อหัวข้อกลุ่มหรือ "เมนูชั้นบน" (ไม่มี target_id), details `order` = ชื่อเพจตามลำดับเดิม→ใหม่), `sql_executed` (หน้า SQL — target_type `sql` ไม่มี target_id) |
 | target_type / target_id | text / text | สิ่งที่ถูกกระทำ — `target_id` เก็บเป็น **uuid** ไม่ใช่ id int ภายใน เพื่ออ้างอิงข้ามเวลาได้ — แถวผู้ป่วยมีแค่ uuid; เหตุการณ์ login เก็บ username ของบัญชีที่มีอยู่ ส่วน login ด้วยชื่อที่ไม่มีในระบบเป็น **NULL** (ชื่อที่พิมพ์มาอาจเป็นรหัสผ่านที่พิมพ์ผิดช่อง จึงไม่เก็บทั้งดิบและ hash — ตัวนับอยู่ใน `login_throttle`; แถวก่อน 2026-10-21 เป็น SHA-256 ของชื่อ และก่อน 2026-10-12 เป็นชื่อดิบ — ล้างเป็น NULL แล้วด้วย migration `20261021100300` ตามที่เจ้าของอนุมัติ) API ไม่ส่งคอลัมน์นี้ออก |
 | metadata | jsonb | ข้อมูลเพิ่มเติม ห้ามใส่ความลับ/ข้อมูลผู้ป่วย — มีแค่: `{"userAgent"}` ของเหตุการณ์เข้า/ออกระบบ (ตัดไม่เกิน 512 ตัวอักษร), `{"label"}` ชื่อ role/เพจ ณ ตอนนั้น (สองตารางนี้ลบจริง), `{"document", "format"}` ของการส่งออก (`cd4`/`roster`, `excel`/`pdf`), รายละเอียดการเปลี่ยนแปลง `{"after"}` / `{"before", "after"}` / `{"changed"}` (ดูหัวข้อประวัติการใช้งาน), การรันหน้า SQL `{"sqlSha256", "sqlLength", "status", "errorCode", "rows", "truncated", "tables", "decryptedCells", "durationMs"}` (คำสั่งที่ถูกบล็อกมี `reason` + `keyword` = ชื่อคำสั่งจากชุดคงที่หรือ `OTHER` เท่านั้น) (**ไม่เก็บตัว SQL** — hash คำนวณหลังแทนตัวช่วย `:hn()` แล้วจึงไม่มี HN ดิบ) |
 | ip | inet | IP ของผู้ใช้ — มีเฉพาะเหตุการณ์เข้า/ออกระบบ (ดูด้านล่าง) |
@@ -272,7 +273,9 @@ index บน `user_id` — ลิงก์ "ใช้ได้" = `used_at` แ�
     หมวดคลัง = name/ธงตั้งต้น 3 ตัว/sort_order/is_active, รายการคลัง = name/category/base_unit/track_lot/track_expiry/
     patient_linkable/reorder_point/is_active + conversions (ข้อความ เช่น `1 กล่อง = 100 เม็ด` — แก้ factor แล้วเห็นเดิม→ใหม่),
     ใบรับเข้า = doc_no/receipt_type (คำไทย)/budget_year/received_on/source/ref_no/note/cancel_reason + lines (ข้อความ เช่น
-    `พาราเซตามอล · lot A1 · หมด 31/03/2570 · 2 กล่อง (= 200 เม็ด)`) — ยกเลิกเห็น cancel_reason เดิม→ใหม่
+    `พาราเซตามอล · lot A1 · หมด 31/03/2570 · 2 กล่อง (= 200 เม็ด)`) — ยกเลิกเห็น cancel_reason เดิม→ใหม่,
+    ใบเบิก = doc_no/budget_year/issued_on/destination/ref_no/note/cancel_reason + lines (ข้อความ เช่น
+    `พาราเซตามอล · 3 กล่อง (= 300 เม็ด) · ผูกผู้ป่วย` — บรรทัดที่ผูกผู้ป่วยเขียนแค่ "ผูกผู้ป่วย" ไม่มีชื่อ/HN/uuid)
   - **ข้อมูลผู้ป่วย (`patient_updated`, `lab_visit_updated`) เก็บแค่ `{"changed": [ชื่อช่อง]}` ไม่มีค่า** — HN/NAP NO
     เทียบด้วย blind index, ชื่อ-สกุลถอดรหัสแถวเดียวเทียบใน service (ciphertext สุ่ม nonce) API อ่านได้แค่ `changed`
     ของสองชนิดนี้ (กันซ้ำอีกชั้น) เทส `backend/tests/activity_details.rs` ตรวจว่าค่าไม่อยู่ทั้งใน response และ audit_log
@@ -340,6 +343,13 @@ index บน `user_id` — ลิงก์ "ใช้ได้" = `used_at` แ�
 | PUT | `/stock/receipts/{id}` | `stock_receipt.update` | แก้ข้อความหัวใบ `{ source, refNo, note }` (ส่งครบ null = ล้าง) — บรรทัด/วันที่/ประเภทแก้ไม่ได้ `409 receipt is cancelled` |
 | POST | `/stock/receipts/{id}/cancel` | `stock_receipt.delete` | `{ reason }` ยกเลิกทั้งใบ = ลง movement `reversal` คืนยอดทุกบรรทัด (ใบยังอยู่ในรายการ) — `400 cancel reason is required`, `409 receipt is already cancelled`, `409 stock from this receipt has already been issued` (คงเหลือของล็อตใดน้อยกว่าที่ใบนี้รับ — ไม่คืนบางส่วน) |
 | GET | `/stock/lots?item=` | `stock_receipt.view` | ล็อตที่มีเลขของรายการ (`lotNo`, `expiryDate`, `qtyOnHand`) มีของก่อนแล้วหมดอายุก่อน — ฟอร์มใช้เติมเลขล็อต/วันหมดอายุ (รายการที่ไม่พบ = `[]`) |
+| GET | `/stock/issues` | `stock_issue.view` | ใบเบิกทั้งหมด (หัวใบ + `lineCount`, `hasPatient` = มีบรรทัดผูกผู้ป่วย, ผู้เบิก, สถานะยกเลิก) เรียงวันที่เบิกใหม่→เก่า (หน้า "เบิกจ่าย" กลุ่มเมนูคลัง) |
+| GET | `/stock/issues/options` | `stock_issue.view` | ตัวเลือกของฟอร์ม: รายการที่ไม่ถูกลบและยังมีของ (รวมที่ปิดใช้งาน — `isActive`, `patientLinkable`, หน่วยแปลง, `onHand` รวมทุกล็อตรวมล็อตหมดอายุ), ปีงบที่ใช้งานอยู่, ปลายทางที่เคยกรอก (≤ 50 ค่า ใช้ล่าสุดก่อน) |
+| POST | `/stock/issues/preview` | `stock_issue.create` | `{ issuedOn, lines: [{ itemId, unitId, quantity }] }` → ต่อบรรทัด `{ status: "ok", lots: [{ lotNo, expiryDate, quantity }] }` หรือ `{ status: "short", available }` — FEFO ตัวเดียวกับตอนบันทึก อ่านอย่างเดียว ไม่ล็อก ไม่ตรวจปีงบ/ผู้ป่วย (บรรทัดผิดรูปแบบ = `400` แบบตอนบันทึก) |
+| GET | `/stock/issues/{id}` | `stock_issue.view` | หัวใบ + บรรทัด (`itemName`, `unitName`, `unitFactor` ณ วันเบิก, `quantity`, `baseQuantity`, `baseUnitName`, `patientId` = uuid ของผู้ป่วยหรือ null, `lots` = ล็อตที่ถูกตัด) — ชื่อ/HN หน้าเว็บ join กับ `GET /patients` เองเมื่อมี `patient.view` |
+| POST | `/stock/issues` | `stock_issue.create` (+ `patient.view` ถ้ามีบรรทัดผูกผู้ป่วย — ตรวจก่อนอย่างอื่น) | `{ budgetYearId, issuedOn, destination, refNo?, note?, lines: [{ itemId, unitId, quantity, patientId? }] }` → `201 { id, docNo }` ตัดคลังทันทีแบบ FEFO (ล็อตหมดอายุใกล้ก่อน ข้ามล็อตที่หมดก่อนวันที่เบิก) เลขที่ `WD<ปีงบ>-<4 หลัก>` — `400` แบบใบรับ (วันที่/ปีงบ/บรรทัด/หน่วย/จำนวน) + ปลายทางว่าง, `item cannot be linked to a patient`, `unknown patient`, `patient is inactive`, `duplicate item for the same patient` (รายการที่ปิดใช้งานแล้วเบิกได้ ถูกลบ = `unknown item`) — `409 insufficient stock` พร้อม `itemId` + `available` (หน่วยฐาน ณ วันที่เบิก ไม่หักบางส่วน), `409 item changed while saving, please try again` |
+| PUT | `/stock/issues/{id}` | `stock_issue.update` | แก้ข้อความหัวใบ `{ destination, refNo, note }` (ปลายทางบังคับ) — บรรทัด/วันที่แก้ไม่ได้ `409 issue is cancelled` |
+| POST | `/stock/issues/{id}/cancel` | `stock_issue.delete` | `{ reason }` ยกเลิกทั้งใบ = movement `reversal` คืนของเข้าล็อตเดิม (ล็อตหมดอายุก็คืนได้) — `400 cancel reason is required`, `409 issue is already cancelled`, `409 an item on this issue has been deleted` |
 | GET | `/patients` | `patient.view` | ผู้ป่วยทั้งหมดที่ยังไม่ถูกลบ (HN/เลขประจำตัว/ชื่อ-สกุลถอดรหัสแล้ว) พร้อมโรคประจำตัว (โมดูล `patient/` — หน้า "ผู้ป่วย" กลุ่มเมนูลงทะเบียน) |
 | GET | `/patients/options` | `patient.view` | ตัวเลือกของฟอร์ม: คำนำหน้า, สัญชาติและโรค (เฉพาะที่ใช้งานอยู่) — อ่านผ่านโมดูลนี้ เพราะ `/diseases` ฯลฯ ต้องมีสิทธิ์ดูหน้า master นั้น |
 | POST | `/patients` | `patient.create` | ลงทะเบียน (รวม `diseaseIds` โรคประจำตัว) — `409 hn already registered` ถ้า HN ซ้ำ, `400` ถ้าค่าผิด/อ้าง master ที่ไม่มี/โรคปิดใช้งาน |
@@ -571,7 +581,7 @@ login ที่ไม่สำเร็จต่อ IP จำกัดในแ�
   เด็ดขาด (กันไม่ให้มี user ที่ login ได้แต่ไม่มีสิทธิ์อะไรเลยโดยไม่ตั้งใจ) — `PUT /users/{id}/roles`
   ที่ส่ง array ว่างต้องถูกปฏิเสธด้วย `400`
 - **`Permission` แยกตามเพจ: `<resource>.<action>`** — ปิดตายใน Rust (ตาราง `PERMISSIONS` ใน
-  `backend/src/domain/mod.rs` แต่ละตัวผูกกับ authorization check จริงในโค้ด สร้างผ่าน UI ไม่ได้) มี 64 ตัว —
+  `backend/src/domain/mod.rs` แต่ละตัวผูกกับ authorization check จริงในโค้ด สร้างผ่าน UI ไม่ได้) มี 68 ตัว —
   47 ตัวจาก migration ด้านล่าง, `sql.view` (หน้า SQL เพิ่ม 2026-10-19 — migration `20261019100000` ให้เฉพาะ role
   ระบบ admin เพราะกติกาห้ามให้สิทธิ์เกินตัวเองทำให้ไม่มีใครติ๊กสิทธิ์ที่ยังไม่มีใครถือได้, role อื่นติ๊กเอง ถอดรหัสข้อมูล
   ผู้ป่วยในผลลัพธ์ต้องมี `patient.view` ด้วย และ **อ่าน `audit_log` / ตาราง `users` ได้โดยไม่ต้องมี `audit.view` /
@@ -579,12 +589,14 @@ login ที่ไม่สำเร็จต่อ IP จำกัดในแ�
   (เพิ่ม 2026-10-26 — migration `20261026100000` ให้เฉพาะ role ระบบ admin ด้วยเหตุผลเดียวกัน; หน่วยแปลงของรายการใช้สิทธิ์
   ของ `item` และฟอร์มรายการอ่านตัวเลือกหมวด/หน่วยผ่าน `GET /items/options` ด้วย `item.view`), ใบรับเข้า
   `stock_receipt` × ดู/เพิ่ม/แก้ไข/ลบ (เพิ่ม 2026-10-28 — migration `20261028100000` ให้เฉพาะ admin; **ลบ = ยกเลิกใบรับ**
-  ลงรายการกลับยอด ไม่ลบแถว หน้าเว็บแสดงป้าย "ยกเลิก", แก้ไข = แก้ข้อความหัวใบเท่านั้น) ชุดเดิม:
+  ลงรายการกลับยอด ไม่ลบแถว หน้าเว็บแสดงป้าย "ยกเลิก", แก้ไข = แก้ข้อความหัวใบเท่านั้น), ใบเบิก `stock_issue` ×
+  ดู/เพิ่ม/แก้ไข/ลบ (เพิ่ม 2026-11-02 — migration `20261102100000` ให้เฉพาะ admin; ความหมายแบบใบรับ — **ลบ = ยกเลิกใบเบิก**,
+  พรีวิวล็อตใช้ `create`) ชุดเดิม:
   `patient` (ผู้ป่วย), `lab_visit` (นัดหมายแล็ป), `role`, `page` และ master 6 หน้า (`budget_year`, `disease`,
   `prename`, `nationality`, `patient_group`, `lab`) ได้ `view` / `create` / `update` / `delete` — `user` (ผู้ใช้งาน)
   ไม่มี `delete` (ปิดใช้งานแทน), `lab_visit` มี `export` เพิ่ม, `shift` มี `view` / `update` และ `audit` มี `view`
   (สองตัวหลังยังไม่มีหน้า) หน้าตั้งค่าสิทธิ์แสดงเป็นตาราง เพจ × ดู/เพิ่ม/แก้ไข/ลบ/ส่งออก
-  - **ทุก action ตรวจแยกกัน** (แก้ไขไม่ implies ดู — ยกเว้นผู้ป่วย: เพิ่ม/แก้ผู้ป่วยต้องมี `patient.view` ด้วย เพราะ 409 ‘hn already registered’ และ 400 ‘disease is inactive’ ตอบต่างกันตามข้อมูลในทะเบียนที่ต้องมีสิทธิ์ดูถึงอ่านได้ — และ **เพิ่มคนไข้เข้านัดหมายแล็ป** (`POST /lab-visit-groups/{id}/visits`) ก็ต้องมี `patient.view` ด้วยเหตุผลเดียวกัน: ‘patient is inactive’ / ‘unknown patient’ / ‘already in group’ เผยสถานะ `is_active` ในทะเบียน) — POST = เพิ่ม, PUT/PATCH = แก้ไข, DELETE = ลบ, อ่าน = ดู
+  - **ทุก action ตรวจแยกกัน** (แก้ไขไม่ implies ดู — ยกเว้นผู้ป่วย: เพิ่ม/แก้ผู้ป่วยต้องมี `patient.view` ด้วย เพราะ 409 ‘hn already registered’ และ 400 ‘disease is inactive’ ตอบต่างกันตามข้อมูลในทะเบียนที่ต้องมีสิทธิ์ดูถึงอ่านได้ — และ **เพิ่มคนไข้เข้านัดหมายแล็ป** (`POST /lab-visit-groups/{id}/visits`) ก็ต้องมี `patient.view` ด้วยเหตุผลเดียวกัน: ‘patient is inactive’ / ‘unknown patient’ / ‘already in group’ เผยสถานะ `is_active` ในทะเบียน — เช่นเดียวกับ **ใบเบิกที่มีบรรทัดผูกผู้ป่วย** (`POST /stock/issues` ต้องมี `patient.view` ตรวจก่อนอย่างอื่น)) — POST = เพิ่ม, PUT/PATCH = แก้ไข, DELETE = ลบ, อ่าน = ดู
     ผู้ใช้งาน: แก้ข้อมูล/ชุด role/เปิด-ปิดใช้งาน/รีเซ็ตรหัส = `user.update` นัดหมายแล็ป: เพิ่ม/แก้/เอาคนไข้ออกจาก
     นัดหมาย และแก้หัวนัดหมาย = `lab_visit.update` (สร้างนัดหมาย = `create`, ลบนัดหมายทั้งอัน = `delete`)
   - **ข้อมูลข้ามเพจ:** หน้านัดหมายแล็ป (รายละเอียด/พิมพ์) join ชื่อ/HN จาก `GET /patients` จึงต้องมี `patient.view`

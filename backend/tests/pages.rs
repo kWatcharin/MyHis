@@ -69,6 +69,8 @@ async fn migration_turns_menu_groups_into_main_pages(pool: PgPool) {
             // กลุ่มคลัง (20261028100000_stock_receipts.sql) ต่อท้ายเมนูชั้นบน
             "คลัง (กลุ่ม)",
             "- รับเข้า /stock/receipts",
+            // ใบเบิก (20261102100000_stock_issues.sql) ต่อจากรับเข้าในกลุ่มเดียวกัน
+            "- เบิกจ่าย /stock/issues",
         ]
     );
 

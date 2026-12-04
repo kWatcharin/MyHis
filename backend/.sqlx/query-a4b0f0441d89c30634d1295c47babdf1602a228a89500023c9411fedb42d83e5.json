@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into stock_movement\n           (lot_id, movement_type, qty_delta, issue_line_id, reverses_id, created_by)\n         values ($1, $2, $3, $4, $5, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Varchar",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a4b0f0441d89c30634d1295c47babdf1602a228a89500023c9411fedb42d83e5"
+}

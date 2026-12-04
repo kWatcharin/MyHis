@@ -81,6 +81,10 @@ pub struct StockLotId(pub i32);
 #[sqlx(transparent)]
 pub struct StockReceiptId(pub i32);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
+#[sqlx(transparent)]
+pub struct StockIssueId(pub i32);
+
 /// เพจ/ข้อมูลที่ตั้งสิทธิ์แยกได้ — ส่วนหน้าของคีย์ permission เช่น `patient` ใน `patient.view`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Resource {
@@ -110,6 +114,9 @@ pub enum Resource {
     Item,
     /// ใบรับเข้าคลัง (รวมยอดยกมา) — `delete` = ยกเลิกใบรับ (ลง movement กลับรายการ ไม่ลบแถว)
     StockReceipt,
+    /// ใบเบิกจ่าย (FEFO, ผูกผู้ป่วยต่อบรรทัด) — `delete` = ยกเลิกใบเบิก (ลง movement กลับรายการ ไม่ลบแถว)
+    /// บรรทัดที่ผูกผู้ป่วยต้องมี `patient.view` ด้วย
+    StockIssue,
 }
 
 /// การกระทำต่อเพจ: ดู / เพิ่ม / แก้ไข / ลบ / ส่งออกเอกสาร — ตรวจแยกกันทุกตัว (แก้ไขไม่ implies ดู)
@@ -195,6 +202,11 @@ const PERMISSIONS: &[(Resource, Action, &str)] = &[
     (Resource::StockReceipt, Create, "stock_receipt.create"),
     (Resource::StockReceipt, Update, "stock_receipt.update"),
     (Resource::StockReceipt, Delete, "stock_receipt.delete"),
+    // ใบเบิก — admin ได้จาก migration stock_issues (role อื่นติ๊กเอง)
+    (Resource::StockIssue, View, "stock_issue.view"),
+    (Resource::StockIssue, Create, "stock_issue.create"),
+    (Resource::StockIssue, Update, "stock_issue.update"),
+    (Resource::StockIssue, Delete, "stock_issue.delete"),
 ];
 
 /// permission หนึ่งตัว = แถวหนึ่งใน `PERMISSIONS` (เก็บเป็นลำดับแถว) — สร้างได้จากตารางเท่านั้น (`of`, `parse`,

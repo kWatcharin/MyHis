@@ -34,7 +34,7 @@ my-his/
 │  ├─ rust-guidelines.md       กฎการเขียน Rust ของโปรเจกต์ (อ่านก่อนเขียนโค้ด)
 │  ├─ python-guidelines.md     กฎการเขียน Python ของ chatbot/ (เลขข้อตรงกับ rust-guidelines; อ่านก่อนแตะ chatbot/)
 │  ├─ auth-design.md           ดีไซน์ระบบ auth ฉบับละเอียด
-│  ├─ inventory-design.md      ระบบคลัง: master + ล็อต/ledger/รับเข้า ทำแล้ว, เบิก/นับ/ปรับ ยังเป็นร่าง (อ่านก่อนแตะโมดูล item*/stock)
+│  ├─ inventory-design.md      ระบบคลัง: master + ล็อต/ledger/รับเข้า/เบิกจ่าย ทำแล้ว, นับ/ปรับ ยังเป็นร่าง (อ่านก่อนแตะโมดูล item*/stock)
 │  ├─ infrastructure.md        การวาง container, backup, ความปลอดภัยของเครื่อง
 │  ├─ security-audit.md        สรุปผล security audit (2026-10-21): สิ่งที่แก้แล้ว, ที่เหลือ, สิ่งที่ต้องทำตอน deploy
 │  └─ ui-3d-backdrop.md        พื้นหลัง 3D (Three.js DNA helix) ของหน้าทางเข้า: ใช้ที่ไหน/ห้ามใช้, สีตามธีม, งบประสิทธิภาพ, checklist
@@ -82,8 +82,10 @@ my-his/
       ├─ item_category/ item_unit/ item/   master คลัง: หมวด, หน่วยนับ, รายการ + หน่วยแปลง (สิทธิ์ `item_category.*` /
       │                        `item_unit.*` / `item.*`) — กฎคลังและส่วนธุรกรรมที่ยังเป็นร่างอยู่ใน docs/inventory-design.md
       ├─ stock/                ธุรกรรมคลัง: ล็อต, คงเหลือ, ledger `stock_movement` (เพิ่มได้อย่างเดียว — trigger ห้ามแก้/ลบ),
-      │                        ใบรับเข้า + ยอดยกมา (สิทธิ์ `stock_receipt.*`, delete = ยกเลิกใบ) — `repository/ledger.rs` คือแกนที่
-      │                        เอกสารเบิก/นับ/ปรับยอดจะใช้ร่วม หน้า "รับเข้า" /stock/receipts กลุ่มเมนูคลัง
+      │                        ใบรับเข้า + ยอดยกมา (สิทธิ์ `stock_receipt.*`, delete = ยกเลิกใบ) และใบเบิก (สิทธิ์ `stock_issue.*`
+      │                        เลือกล็อตด้วย `fefo.rs` ฟังก์ชันล้วนที่พรีวิว/บันทึกใช้ร่วม, ผูกผู้ป่วยต่อบรรทัดต้องมี `patient.view`)
+      │                        — `repository/ledger.rs` คือแกนที่ทุกเอกสารใช้ร่วม (นับ/ปรับยอดจะมาเสียบ) หน้า "รับเข้า"
+      │                        /stock/receipts และ "เบิกจ่าย" /stock/issues กลุ่มเมนูคลัง
       ├─ patient/              ลงทะเบียนผู้ป่วย + โรคประจำตัว (สิทธิ์ `patient.*`, เข้ารหัสด้วย crypto.rs)
       ├─ lab_visit/            นัดหมายแล็ป (lab_visit_group + lab_visit) สิทธิ์ `lab_visit.*` — คืนแค่ uuid คนไข้ ไม่แตะข้อมูลระบุตัว
       ├─ sql_console/          หน้า SQL /data/script (สิทธิ์ `sql.view`): รัน SQL อ่านอย่างเดียวด้วย role DB แยก

@@ -3,8 +3,9 @@
 > **สถานะ:** master (หมวด, หน่วยนับ, รายการ + หน่วยแปลง) **ทำแล้ว** 2026-10-26 — migration
 > `20261026100000_inventory_masters.sql`, โมดูล `item_category/`, `item_unit/`, `item/`
 > ล็อต + ledger + **รับเข้า/ยอดยกมา ทำแล้ว** 2026-10-28 — migration `20261028100000_stock_receipts.sql`, โมดูล `stock/`,
-> หน้า "รับเข้า" `/stock/receipts` — **เบิกจ่ายออกแบบครบแล้ว** 2026-11-02 (ตาราง, กฎ, API, หน้าจอ, เทส) ยังไม่ลงมือ
-> แผนลงมือแยกงานย่อย: `docs/stock-issues-plan.md`
+> หน้า "รับเข้า" `/stock/receipts` — **เบิกจ่าย: backend ทำแล้ว** 2026-12-03 (ออกแบบ 2026-11-02) — migration
+> `20261102100000_stock_issues.sql`, `stock/fefo.rs`, `stock/{repository,service,dto,handlers}/issues.rs` — **หน้าเว็บยังไม่ทำ**
+> แผนลงมือแยกงานย่อย: `docs/stock-issues-plan.md` (Task 1–8 เสร็จ, Task 9–11 = หน้าเว็บ)
 > ส่วนนับ/ปรับยอด/stock card ยังเป็นร่าง ชื่อตาราง/สิทธิ์ของส่วนนั้นยังไม่ผูกมัด
 > เขียนขึ้นเพราะเจ้าของโปรเจกต์ไม่เคยทำระบบคลังมาก่อน จึงอธิบายแนวคิดควบคู่กับดีไซน์
 
@@ -144,11 +145,11 @@ master ใช้ soft delete (`deleted_by/at`) ส่วนตาราง ledge
 `stock_balance` เก็บแยกเพื่ออ่านเร็วและเป็นจุดที่ใช้ล็อกกันเบิกซ้อน — ต้องตรวจเสมอว่า **Σ `qty_delta` ของ ledger = `qty_on_hand`**
 (เทส `backend/tests/stock_receipts.rs` ตรวจหลังทุกชุดธุรกรรม)
 
-**ธุรกรรม — เบิกจ่าย ออกแบบแล้ว 2026-11-02 ยังไม่ลงมือ (migration ที่จะเพิ่ม `20261102100000_stock_issues.sql`):**
+**ธุรกรรม — เบิกจ่าย ทำแล้ว (backend) 2026-12-03 (`20261102100000_stock_issues.sql`):**
 
 | ตาราง | คอลัมน์สำคัญ | กฎ |
 |---|---|---|
-| `stock_issue` | `doc_no` (unique `WD2570-0001`), `budget_year_id`, `issued_on`, `destination` (บังคับ), `ref_no`, `note`, `cancelled_by/at` + `cancel_reason` | แบบ `stock_receipt`: บันทึก = ตัดคลังทันที แก้ได้แค่ destination/ref_no/note; ยกเลิกแทน soft delete (ครบ 3 ช่องหรือว่าง 3) |
+| `stock_issue` | `doc_no` (unique `WD2570-0001`), `budget_year_id`, `issued_on`, `destination` (บังคับ — CHECK ห้ามว่าง), `ref_no`, `note`, `cancelled_by/at` + `cancel_reason` | แบบ `stock_receipt`: บันทึก = ตัดคลังทันที แก้ได้แค่ destination/ref_no/note; ยกเลิกแทน soft delete (ครบ 3 ช่องหรือว่าง 3) |
 | `stock_issue_line` | `issue_id`, `item_id`, `unit_id`, `unit_factor` (ณ วันเบิก), `quantity`, `base_quantity` (generated = quantity × unit_factor), `patient_id` (null = ไม่ผูก) | บรรทัด = คำขอต่อรายการ ไม่ผูกล็อตเดียว (FEFO แตกเป็นหลาย movement ล็อตละแถว) จึงเก็บ `item_id` เองต่างจากใบรับ; unique (`issue_id`, `item_id`, `patient_id`) `nulls not distinct` → รายการเดียวกันซ้ำในใบได้เฉพาะคนละผู้ป่วย |
 
 ตารางเดิมที่เปลี่ยน:
@@ -167,7 +168,7 @@ DB ตรวจข้ามแถว/ข้ามตารางไม่ได�
 - reversal จำนวนตรงข้ามกับแถวเดิม และอ้างเอกสารเดียวกัน
 - `patient_id` ใส่ได้เฉพาะรายการ `patient_linkable` และผู้ป่วยต้องมีอยู่จริงและใช้งานอยู่
 
-**กฎใบเบิก (ออกแบบแล้ว 2026-11-02 ยังไม่ลงมือ):** สิทธิ์ `stock_issue.create` + ถ้ามีบรรทัดผูกผู้ป่วยต้องมี `patient.view` ด้วย
+**กฎใบเบิก (ทำแล้ว 2026-12-03 — `stock/service/issues.rs`, `stock/repository/issues.rs`):** สิทธิ์ `stock_issue.create` + ถ้ามีบรรทัดผูกผู้ป่วยต้องมี `patient.view` ด้วย
 (ตรวจก่อนอย่างอื่น แบบ `lab_visit/service.rs::add_visits`); ปีงบใช้งานอยู่, วันที่เบิกอยู่ในช่วงปีงบและ ≤ วันนี้ตามเวลาไทย
 (นาฬิกา DB แบบใบรับ — ย้อนหลังได้); ปลายทาง 1–200 ตัวอักษร, เลขอ้างอิง ≤ 50, หมายเหตุ ≤ 500; บรรทัด 1–100; รายการไม่ถูกลบ
 (ปิดใช้งานแล้วเบิกได้); หน่วย = หน่วยฐานหรือหน่วยแปลงของรายการ; จำนวน > 0 และ ≤ 10,000,000 หน่วยฐาน; (รายการ, ผู้ป่วย)
@@ -179,7 +180,7 @@ DB ตรวจข้ามแถว/ข้ามตารางไม่ได�
 ถูกลบไปแล้ว (ลบได้ตอนคงเหลือ 0 เท่านั้น); แก้หัวใบได้แค่ปลายทาง/เลขอ้างอิง/หมายเหตุ ใบที่ยกเลิกแล้วแก้ไม่ได้
 stock card เรียงตามลำดับที่ลง ledger (id) ไม่ใช่ `issued_on` — ใบที่ลงย้อนหลังไม่ทำให้ยอดสะสมติดลบ
 
-**API ใบเบิก (ออกแบบแล้ว 2026-11-02 ยังไม่ลงมือ)** — ตรวจสิทธิ์ที่ service แบบใบรับ, id ที่ออก API เป็น uuid, JSON camelCase,
+**API ใบเบิก (ทำแล้ว 2026-12-03)** — ตรวจสิทธิ์ที่ service แบบใบรับ, id ที่ออก API เป็น uuid, JSON camelCase,
 คำขอขาเข้า `deny_unknown_fields`:
 
 | Endpoint | สิทธิ์ | ทำอะไร |
@@ -267,7 +268,7 @@ error:
 - **ตารางใหม่ + หน้า SQL:** ตัดสินใจทุกตารางว่าเพิ่มใน `READABLE_TABLES` (`backend/src/sql_console/setup.rs`) ไหม — master
   ทั้ง 4 ตาราง และตารางรับเข้า/ledger 6 ตาราง (`stock_lot`, `stock_balance`, `stock_movement`, `stock_receipt`,
   `stock_receipt_line`, `stock_doc_counter`) เพิ่มแล้ว (ไม่มีคอลัมน์ลับ/ข้อมูลผู้ป่วย) — `stock_issue` / `stock_issue_line`
-  ให้เพิ่มตอนลงมือ (ตกลงแล้ว 2026-11-02): `patient_id` เป็น id int แบบ `lab_visit.patient_id` ที่อ่านได้อยู่แล้ว ชื่อผู้ป่วย
+  เพิ่มแล้ว 2026-12-03 (ตกลงแล้ว 2026-11-02): `patient_id` เป็น id int แบบ `lab_visit.patient_id` ที่อ่านได้อยู่แล้ว ชื่อผู้ป่วย
   ถอดรหัสในหน้า SQL ได้เฉพาะผู้มี `patient.view` ไม่มีคอลัมน์ลับ
 - **เอกสารที่ต้องอัปเดตตอนลงมือ:** `docs/my-his-data-dict.xlsx` (ทุกตาราง), `docs/auth-design.md` (สิทธิ์ใหม่), `CLAUDE.md` (โครงสร้างโมดูล)
 - **เวลา:** `timestamptz` UTC; **soft delete:** เฉพาะ master
@@ -297,7 +298,8 @@ error:
 2. **รับเข้า + เบิกจ่าย + ledger + stock card + ยอดยกมา** — หัวใจของระบบ ทำให้ถูกก่อนอย่างอื่น
    (ยอดยกมาย้ายมาจากขั้น 1 เพราะเป็น movement ชนิด `opening` ต้องมี ledger ก่อน)
    - ~~ล็อต + ledger + รับเข้า + ยอดยกมา + กฎของ master ที่รอตาราง stock~~ — ทำแล้ว 2026-10-28
-   - ที่เหลือ: เบิกจ่าย (FEFO, ผูกผู้ป่วย — ออกแบบครบแล้ว 2026-11-02 รอลงมือ) + stock card / หน้าคงเหลือ
+   - เบิกจ่าย (FEFO, ผูกผู้ป่วย, พรีวิว) — backend ทำแล้ว 2026-12-03 หน้าเว็บรอ (`docs/stock-issues-plan.md` Task 9–11)
+   - ที่เหลือ: stock card / หน้าคงเหลือ
 3. **ตรวจนับ + ปรับยอด/ตัดจำหน่าย**
 4. **รายงานเตือน:** ใกล้หมดอายุ, ต่ำกว่า reorder point
 5. *(ทีหลังถ้าจำเป็น)* หลายที่เก็บ + โอนย้าย, ต้นทุน, ใบสั่งซื้อ, ผู้อนุมัติ
@@ -316,7 +318,7 @@ error:
 - ผู้ไม่มีสิทธิ์ถูกปฏิเสธ แยกทีละ action (ดู/เบิก/ปรับยอด)
 - เบิกผูกผู้ป่วย: API ไม่คืน id int และ `audit_log` ไม่มีชื่อ/HN
 
-**เทสของใบเบิก (ออกแบบแล้ว 2026-11-02 ยังไม่ลงมือ):**
+**เทสของใบเบิก (ทำแล้ว 2026-12-03 — unit test ใน `stock/fefo.rs`, `backend/tests/stock_issues.rs` ฟิกซ์เจอร์ร่วมที่ `tests/common/stock.rs`):**
 
 unit test ของฟังก์ชัน FEFO (ฟังก์ชันล้วน, `#[cfg(test)]`):
 - เรียงวันหมดอายุใกล้ก่อน ล็อตไม่มีวันหมดอายุไว้ท้าย วันเท่ากันเรียงตาม lot id

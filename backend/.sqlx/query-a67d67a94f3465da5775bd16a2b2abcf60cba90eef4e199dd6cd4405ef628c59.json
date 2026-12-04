@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select jsonb_build_object(\n                  'doc_no', s.doc_no,\n                  'budget_year', b.year,\n                  'issued_on', s.issued_on,\n                  'destination', s.destination, 'ref_no', s.ref_no, 'note', s.note,\n                  'lines', coalesce((\n                      select jsonb_agg(\n                          i.name\n                          || ' · ' || l.quantity || ' ' || u.name\n                          || case when l.unit_factor > 1\n                                  then ' (= ' || l.base_quantity || ' ' || bu.name || ')' else '' end\n                          || case when l.patient_id is not null then ' · ผูกผู้ป่วย' else '' end\n                          order by l.sort_order, l.id)\n                      from stock_issue_line l\n                      join item i on i.id = l.item_id\n                      join item_unit u on u.id = l.unit_id\n                      join item_unit bu on bu.id = i.base_unit_id\n                      where l.issue_id = s.id\n                  ), '[]'::jsonb),\n                  'cancel_reason', s.cancel_reason\n              ) as \"snapshot!\"\n           from stock_issue s\n           join budget_year b on b.id = s.budget_year_id\n           where s.id = $1\n           for update of s",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "snapshot!",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a67d67a94f3465da5775bd16a2b2abcf60cba90eef4e199dd6cd4405ef628c59"
+}

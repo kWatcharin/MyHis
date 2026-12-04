@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select cancelled_at is not null as \"cancelled!\" from stock_issue where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cancelled!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0ab1cbc90556ef61e9eef09d84d2290c7ddeb874c89d7f5d36f129dc3e2a2715"
+}

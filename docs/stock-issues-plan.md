@@ -104,7 +104,7 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
 - ยอดคงเหลือต่อล็อตลดตามบรรทัดก่อนหน้า
 - บรรทัดที่ไม่พอไม่หักอะไร และ `available` = ยอดที่ยังใช้ได้ของรายการนั้น ณ จุดนั้น
 
-- [ ] **Step 1: เขียน unit test (`#[cfg(test)] mod tests` ในไฟล์เดียวกัน)**
+- [x] **Step 1: เขียน unit test (`#[cfg(test)] mod tests` ในไฟล์เดียวกัน)**
   - `earliest_expiry_goes_first_and_undated_lots_last`: ล็อต exp +30 / ไม่มีวันหมดอายุ / exp +10 แล้วขอ 5 → `Taken([Take{lot exp+10, 5}])`
   - `same_expiry_falls_back_to_lot_id`: สองล็อตวันเดียวกัน id 7 และ 3 → ได้ id 3 ก่อน
   - `lot_expiring_on_the_issue_date_is_usable_but_not_the_day_before`: exp = issued_on → Taken และ exp = issued_on − 1 → `Short{available: 0}`
@@ -112,9 +112,9 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
   - `short_line_takes_nothing_and_reports_what_is_left`: ล็อต 50 ขอ 60 → `Short{available: 50}` แล้วบรรทัดถัดไปขอ 50 → Taken 50
   - `lines_of_the_same_item_take_in_line_order`: ล็อต 30 + 100 บรรทัดละ 40 → บรรทัด 1 = 30 + 10 และบรรทัด 2 = 40 จากล็อตที่สอง
   - `expired_only_stock_reports_zero_available` (Review Focus 4)
-- [ ] **Step 2:** `cd backend && cargo test --lib stock::fefo` ต้อง FAIL (ยังไม่มี `allocate`)
-- [ ] **Step 3:** เขียน `allocate` ตามกฎข้างบน
-- [ ] **Step 4:** `cargo test --lib stock::fefo` ต้อง PASS 7 เทส ส่วน clippy จะเตือน dead_code จนถึง Task 3 (มีผู้เรียก) ซึ่งยอมรับได้ เพราะ clippy เป็นด่านที่จุด commit
+- [x] **Step 2:** `cd backend && cargo test --lib stock::fefo` ต้อง FAIL (ยังไม่มี `allocate`)
+- [x] **Step 3:** เขียน `allocate` ตามกฎข้างบน
+- [x] **Step 4:** `cargo test --lib stock::fefo` ต้อง PASS 7 เทส ส่วน clippy จะเตือน dead_code จนถึง Task 3 (มีผู้เรียก) ซึ่งยอมรับได้ เพราะ clippy เป็นด่านที่จุด commit
 
 ### Task 2: Migration + สิทธิ์ + หน้า SQL + เทสของ schema
 **Files:**
@@ -126,8 +126,8 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
 - `Resource::StockIssue` + PERMISSIONS `stock_issue.view/create/update/delete`
 - `tests/common/stock.rs`: `Fixture` เดิม (เพิ่ม `para` เป็น `patient_linkable: Some(true)`), `fixture`, `thai_today`, `insert_budget_year`, `on_hand`, `assert_ledger_matches_balance`, `movement_types`, `receive(f, lines)` (ช่วยรับเข้าผ่าน `stock::create`)
 
-- [ ] **Step 1:** ย้าย helper จาก `stock_receipts.rs` ไป `tests/common/stock.rs` แล้วรัน `cargo test --test stock_receipts` ต้อง PASS (refactor ไม่เปลี่ยนพฤติกรรม)
-- [ ] **Step 2:** เขียนเทสใน `tests/stock_issues.rs`
+- [x] **Step 1:** ย้าย helper จาก `stock_receipts.rs` ไป `tests/common/stock.rs` แล้วรัน `cargo test --test stock_receipts` ต้อง PASS (refactor ไม่เปลี่ยนพฤติกรรม)
+- [x] **Step 2:** เขียนเทสใน `tests/stock_issues.rs`
   - `issue_movements_must_be_negative_and_match_their_source`: insert ด้วย SQL ตรง แล้ว error ต้องมีชื่อ constraint `stock_movement_outbound_negative` / `stock_movement_source_matches_type` / `stock_movement_one_source`
   - `an_issue_line_takes_each_lot_once`: movement `issue` ซ้ำ (บรรทัดเดิม ล็อตเดิม) ต้องชน `stock_movement_issue_line_lot_uq`
   - `issues_page_is_seeded_next_to_receipts`: เพจ `/stock/issues` (label "เบิกจ่าย", ไอคอน `package-minus`) มี `ref_id` เดียวกับ `/stock/receipts` และมี `page_permissions` เป็น `stock_issue.view`
@@ -135,16 +135,16 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
     - `permissions.rs` สองที่ และ `schema.rs` จาก 64 → 68
     - `pages.rs` เพิ่ม `"- เบิกจ่าย /stock/issues"` ต่อจากรับเข้า
     - `schema.rs` เพิ่มสองตารางใหม่ในเทสตารางที่มี id/uuid
-- [ ] **Step 3:** `cargo test --test stock_issues --test permissions --test schema --test pages` ต้อง FAIL
-- [ ] **Step 4:** เขียน migration ตาม spec ข้อ 6
+- [x] **Step 3:** `cargo test --test stock_issues --test permissions --test schema --test pages` ต้อง FAIL
+- [x] **Step 4:** เขียน migration ตาม spec ข้อ 6
   - ตาราง + comment ภาษาไทยทุกคอลัมน์แบบ migration ใบรับ
   - index
   - CHECK ที่เขียนใหม่ใช้ `drop constraint` + `add constraint` แยกคำสั่ง
   - `stock_doc_counter_type_check` → `('receipt', 'issue')`
   - grant สิทธิ์ admin แบบ migration ใบรับ
   - เพจ: `insert into pages (label, icon, route, sort_order, ref_id) select 'เบิกจ่าย', 'package-minus', '/stock/issues', sort_order + 10, ref_id from pages where route = '/stock/receipts'` + `page_permissions`
-- [ ] **Step 5:** เพิ่ม `StockIssueId`, `Resource::StockIssue` และ 4 แถว PERMISSIONS แล้วเพิ่ม `"stock_issue"`, `"stock_issue_line"` ใน `READABLE_TABLES` (เรียงตามตัวอักษร ขนาด 29 → 31)
-- [ ] **Step 6:** `cargo sqlx migrate run && cargo test --test stock_issues --test permissions --test schema --test pages --test stock_receipts --test sql_console` ต้อง PASS
+- [x] **Step 5:** เพิ่ม `StockIssueId`, `Resource::StockIssue` และ 4 แถว PERMISSIONS แล้วเพิ่ม `"stock_issue"`, `"stock_issue_line"` ใน `READABLE_TABLES` (เรียงตามตัวอักษร ขนาด 29 → 31)
+- [x] **Step 6:** `cargo sqlx migrate run && cargo test --test stock_issues --test permissions --test schema --test pages --test stock_receipts --test sql_console` ต้อง PASS
 
 ### Task 3: บันทึกใบเบิก (ไม่ผูกผู้ป่วย)
 **Files:**
@@ -180,8 +180,8 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
   - `unknown item`, `unit is not a unit of this item`, `quantity must be greater than 0`, `quantity is too large`
   - conflict: `item changed while saving, please try again`
 
-- [ ] **Step 1:** ย้าย lookups ไป `lookups.rs` แล้วรัน `cargo test --test stock_receipts` ต้อง PASS
-- [ ] **Step 2:** เขียนเทส
+- [x] **Step 1:** ย้าย lookups ไป `lookups.rs` แล้วรัน `cargo test --test stock_receipts` ต้อง PASS
+- [x] **Step 2:** เขียนเทส
   - `issue_posts_negative_movements_and_reduces_balance_in_base_units`: รับพาราเซตามอล 2 กล่อง (200 เม็ด) แล้วเบิก 1 กล่อง
     - `on_hand == 100`
     - `movement_types == ["receive","issue"]`
@@ -198,8 +198,8 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
     - หน่วยไม่ใช่ของรายการ / จำนวน 0 / จำนวนเกินเพดาน → validation
     - รายการที่ปิดใช้งานแต่มีของ → เบิกได้
     - รายการที่ถูกลบ → `unknown item`
-- [ ] **Step 3:** `cargo test --test stock_issues` ต้อง FAIL ด้วยเหตุว่ายังไม่มี `issues::create`
-- [ ] **Step 4:** เขียน ledger + `repository::issues::insert_issue`
+- [x] **Step 3:** `cargo test --test stock_issues` ต้อง FAIL ด้วยเหตุว่ายังไม่มี `issues::create`
+- [x] **Step 4:** เขียน ledger + `repository::issues::insert_issue`
   - ลำดับในทรานแซกชันเดียว:
     1. `lock_issue_items_unchanged`
     2. `lock_item_lots_with_stock`
@@ -209,7 +209,7 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
     6. ต่อบรรทัด: บรรทัด → `insert_issue_movement(−qty)` + `add_to_balance(−qty)` ต่อล็อต
     7. snapshot + audit `stock_issue_created`
   - เขียน `service::issues::create` ตามกฎใบเบิกใน spec (ตรวจแบบ `service/receipts.rs::create`/`prepare_line`) แล้วแปลง `line_index` เป็น uuid ของรายการ
-- [ ] **Step 5:** `cargo test --test stock_issues && cargo test --test stock_receipts` ต้อง PASS
+- [x] **Step 5:** `cargo test --test stock_issues && cargo test --test stock_receipts` ต้อง PASS
 
 ### Task 4: ผูกผู้ป่วยต่อบรรทัด
 **Files:** Modify `repository/issues.rs`, `service/issues.rs`; Test `tests/stock_issues.rs`
@@ -219,16 +219,16 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
 - **ข้อความ:** `item cannot be linked to a patient`, `unknown patient`, `patient is inactive`, `duplicate item for the same patient`
 - ถ้ามีบรรทัดที่มี `patient_id` แต่ผู้ใช้ไม่มี `patient.view` ตอบ `Forbidden` ก่อนตรวจอย่างอื่นทั้งหมด
 
-- [ ] **Step 1:** เขียนเทส (ใช้ `insert_prename` + `insert_patient` ใน `tests/common`)
+- [x] **Step 1:** เขียนเทส (ใช้ `insert_prename` + `insert_patient` ใน `tests/common`)
   - `patient_lines_need_a_linkable_item_and_an_active_patient`: ถุงมือ + ผู้ป่วย → `item cannot be linked to a patient` ผู้ป่วยปิดใช้งาน → `patient is inactive` uuid สุ่ม → `unknown patient`
   - `patient_lines_need_patient_view_before_patient_checks`: actor มีแค่ `all_of(Resource::StockIssue)` และส่ง uuid สุ่ม → `Forbidden` (ไม่ใช่ `unknown patient`)
   - `same_item_for_two_patients_takes_in_line_order`: ล็อต 30 + 100 สองบรรทัดคนละผู้ป่วยบรรทัดละ 40 → ล็อตที่ถูกตัดตรงกับ fefo
   - `second_line_of_the_same_item_reports_what_is_left_after_the_first` (Review Focus 5): คงเหลือ 100 บรรทัด 70 + 50 → `InsufficientStock { available: 30 }`
   - `duplicate_item_for_the_same_patient_is_refused`
   - `issue_audit_has_no_patient_identity`: `metadata::text` มี "ผูกผู้ป่วย" และไม่มี uuid ของผู้ป่วย
-- [ ] **Step 2:** `cargo test --test stock_issues patient` ต้อง FAIL
-- [ ] **Step 3:** เขียนส่วนตรวจผู้ป่วยใน `create` และใส่ `patient_id` ลงบรรทัด (`snapshot` เพิ่ม "· ผูกผู้ป่วย")
-- [ ] **Step 4:** `cargo test --test stock_issues` ต้อง PASS ทั้งไฟล์
+- [x] **Step 2:** `cargo test --test stock_issues patient` ต้อง FAIL
+- [x] **Step 3:** เขียนส่วนตรวจผู้ป่วยใน `create` และใส่ `patient_id` ลงบรรทัด (`snapshot` เพิ่ม "· ผูกผู้ป่วย")
+- [x] **Step 4:** `cargo test --test stock_issues` ต้อง PASS ทั้งไฟล์
 
 ### Task 5: พรีวิว FEFO
 **Files:** Modify `repository/issues.rs`, `service/issues.rs`; Test `tests/stock_issues.rs`
@@ -242,11 +242,11 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
   - `enum PreviewLine { Taken(Vec<LotTaken>), Short { available: i32 } }`
   - `preview(pool, actor, input: PreviewInput) -> Result<Vec<PreviewLine>, StockError>` (สิทธิ์ `stock_issue.create`, ตรวจบรรทัดแบบ `create` ยกเว้นผู้ป่วย และไม่ตรวจวันที่กับปีงบ)
 
-- [ ] **Step 1:** เขียนเทส
+- [x] **Step 1:** เขียนเทส
   - `preview_matches_the_saved_allocation_and_changes_nothing`: พรีวิวแล้ว `on_hand` เท่าเดิม จากนั้นบันทึก แล้วล็อตใน detail ต้องเท่ากับพรีวิว (เทียบผ่าน SQL ของ movement จนกว่า Task 7 จะมี detail)
   - `preview_reports_short_lines_without_failing`: บรรทัดเกินได้ `Short { available }` และบรรทัดอื่นยังได้ Taken
   - `preview_needs_create_permission`: actor ที่มีแค่ view ได้ `Forbidden`
-- [ ] **Step 2:** FAIL → **Step 3:** เขียนโค้ด → **Step 4:** `cargo test --test stock_issues preview` ต้อง PASS
+- [x] **Step 2:** FAIL → **Step 3:** เขียนโค้ด → **Step 4:** `cargo test --test stock_issues preview` ต้อง PASS
 
 ### Task 6: ยกเลิกใบ + แก้หัวใบ
 **Files:** Modify `repository/issues.rs`, `service/issues.rs`; Test `tests/stock_issues.rs`
@@ -266,14 +266,14 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
 - audit `stock_issue_updated` / `stock_issue_cancelled`
 - `audit/repository.rs` เพิ่ม `when 'stock_issue' then siss.doc_no` + left join `stock_issue`
 
-- [ ] **Step 1:** เขียนเทส
+- [x] **Step 1:** เขียนเทส
   - `cancel_returns_stock_to_the_same_lots_and_keeps_movements`: movement เดิมยังอยู่ และ reversal อ้าง `reverses_id` ครบ `on_hand` คืนค่าเดิม ledger ตรง
   - `cancel_twice_is_refused`
   - `cancel_is_refused_when_an_item_was_deleted`: เบิกจนหมด → ลบรายการ → ยกเลิกใบ ได้ 409
   - `cancel_returns_stock_into_an_expired_lot`
   - `header_can_be_edited_and_is_audited_with_the_doc_no`: ใช้ `audit_service` ดูประวัติ ต้องมีชื่อรายการ = `WD2570-0001`
   - `cancelled_issue_header_cannot_be_edited`
-- [ ] **Step 2:** FAIL → **Step 3:** เขียนโค้ด → **Step 4:** `cargo test --test stock_issues` ต้อง PASS ทั้งไฟล์ (cargo รับตัวกรองชื่อเทสได้ทีละตัว)
+- [x] **Step 2:** FAIL → **Step 3:** เขียนโค้ด → **Step 4:** `cargo test --test stock_issues` ต้อง PASS ทั้งไฟล์ (cargo รับตัวกรองชื่อเทสได้ทีละตัว)
 
 ### Task 7: list / detail / options + สิทธิ์ราย action
 **Files:** Modify `repository/issues.rs`, `service/issues.rs`; Test `tests/stock_issues.rs`
@@ -294,7 +294,7 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
   - `get(pool, actor, public_id) -> IssueView`
   - `IssueOptionsView` + `options(pool, actor)` (ทุกตัวใช้สิทธิ์ `stock_issue.view`)
 
-- [ ] **Step 1:** เขียนเทส
+- [x] **Step 1:** เขียนเทส
   - `list_detail_and_options_show_what_the_form_needs`:
     - options มีรายการปิดใช้งานที่ยังมีของ และไม่มีรายการที่คงเหลือ 0
     - `on_hand` รวมล็อตหมดอายุ
@@ -303,7 +303,7 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
     - list มี `has_patient`
   - `detail_keeps_the_patient_uuid_after_the_patient_is_deleted` (Review Focus 3): `soft_delete_row(patient)` แล้ว `get` ยังคืน `patient_public_id`
   - `each_issue_action_needs_its_own_permission`: view/create/update/delete แยกกัน (actor ที่มี `all_except(Resource::StockIssue)` ถูกปฏิเสธทุกตัว) และ preview ใช้ create
-- [ ] **Step 2:** FAIL → **Step 3:** เขียนโค้ด → **Step 4:** `cargo test --test stock_issues` ต้อง PASS ทั้งไฟล์
+- [x] **Step 2:** FAIL → **Step 3:** เขียนโค้ด → **Step 4:** `cargo test --test stock_issues` ต้อง PASS ทั้งไฟล์
 
 ### Task 8: HTTP + 409 ของไม่พอ + เอกสาร (จุด commit ที่ 1: backend)
 **Files:**
@@ -328,18 +328,18 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
   - `AppError::InsufficientStock { item_id: Uuid, available: i32 }` → 409 + `ErrorBody` เพิ่ม `item_id: Option<Uuid>` และ `available: Option<i32>` (`skip_serializing_if`)
   - `From<StockError>` แปลงให้ด้วย
 
-- [ ] **Step 1:** เขียนเทส router `insufficient_stock_409_carries_item_id_and_available`
+- [x] **Step 1:** เขียนเทส router `insufficient_stock_409_carries_item_id_and_available`
   - ใช้ `test_app` + `insert_user_with_password` + `login` + `send` (POST `/api/stock/issues`)
   - ต้องได้ `status == 409`, `body["error"] == "insufficient stock"`, `body["itemId"] == para` และ `body["available"] == 130`
-- [ ] **Step 2:** FAIL → **Step 3:** เขียน DTO/handlers/routes/error → **Step 4:** PASS
-- [ ] **Step 5: เอกสาร**
+- [x] **Step 2:** FAIL → **Step 3:** เขียน DTO/handlers/routes/error → **Step 4:** PASS
+- [x] **Step 5: เอกสาร**
   - data dict ใช้ skill `anthropic-skills:xlsx`:
     - เพิ่มชีต `stock_issue`, `stock_issue_line` ต่อจาก `stock_receipt_line` ในรูปแบบเดียวกับชีต `stock_receipt`
     - แก้ชีต `stock_movement` (`issue_line_id`, ชนิด `issue`) และ `stock_doc_counter` (`issue`)
   - `auth-design.md`: สิทธิ์ `stock_issue.*`
   - `CLAUDE.md`: บรรทัด `stock/` เพิ่มใบเบิกและหน้า "เบิกจ่าย"
   - `inventory-design.md`: สถานะ "ทำแล้ว" เฉพาะ backend ส่วนหน้าเว็บรอจุดที่ 2
-- [ ] **Step 6: ตรวจทั้งหมด**
+- [x] **Step 6: ตรวจทั้งหมด**
   - `cargo sqlx prepare`
   - `cargo fmt --check`
   - `cargo clippy --all-targets -- -D warnings`
