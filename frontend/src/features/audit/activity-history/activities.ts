@@ -46,6 +46,8 @@ const SPECIAL_ACTIONS: Record<string, { label: string; kind: ActivityKind }> = {
   sql_executed: { label: 'รัน SQL', kind: 'other' },
   // ยกเลิกใบรับเข้า = ลงรายการกลับยอด (ไม่ลบแถว) — สีเดียวกับลบ
   stock_receipt_cancelled: { label: 'ยกเลิก', kind: 'delete' },
+  // ยกเลิกใบเบิก = คืนของเข้าล็อตเดิม (ไม่ลบแถว)
+  stock_issue_cancelled: { label: 'ยกเลิก', kind: 'delete' },
 }
 
 // ชื่อการกระทำ + ประเภท (action ที่ไม่รู้จัก = แสดงชื่อดิบ ประเภท "อื่น ๆ")

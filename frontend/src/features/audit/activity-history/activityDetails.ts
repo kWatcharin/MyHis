@@ -60,15 +60,18 @@ const FIELD_LABELS: Record<string, string> = {
   default_patient_linkable: 'ผูกผู้ป่วยตอนเบิกได้ (ค่าตั้งต้น)',
   reorder_point: 'จุดสั่งซื้อ (หน่วยฐาน)',
   conversions: 'หน่วยแปลง',
-  // ใบรับเข้า (budget_year ใช้ป้ายของนัดหมายแล็ปข้างบน)
-  doc_no: 'เลขที่ใบรับ',
+  // ใบรับเข้า / ใบเบิก (budget_year ใช้ป้ายของนัดหมายแล็ปข้างบน — ป้ายใช้ร่วมกันทุกชนิดเอกสาร)
+  doc_no: 'เลขที่ใบ',
   receipt_type: 'ประเภท',
   received_on: 'วันที่รับ',
   source: 'แหล่งที่มา',
   ref_no: 'เลขที่เอกสารอ้างอิง',
   note: 'หมายเหตุ',
-  lines: 'รายการที่รับ',
+  lines: 'รายการในใบ',
   cancel_reason: 'เหตุผลที่ยกเลิก',
+  // ใบเบิก (บรรทัดที่ผูกผู้ป่วยเขียนแค่ "ผูกผู้ป่วย" ไม่มีชื่อ/HN)
+  issued_on: 'วันที่เบิก',
+  destination: 'ปลายทาง',
   // คนไข้ในนัดหมาย (แสดงแค่ชื่อช่อง)
   take_med_year_range: 'ระยะเวลากินยา (ปี)',
   take_med_month_range: 'ระยะเวลากินยา (เดือน)',
@@ -90,6 +93,7 @@ const DATE_FIELDS = new Set([
   'vl_date',
   'birth_date',
   'received_on',
+  'issued_on',
 ])
 
 export function fieldLabel(field: string): string {

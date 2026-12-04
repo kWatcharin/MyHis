@@ -61,6 +61,15 @@ export const PERMISSION_RESOURCES: PermissionResource[] = [
     actions: CRUD,
     actionLabels: { delete: 'ยกเลิก' },
   },
+  // ใบเบิก: แก้ไข = แก้ข้อความหัวใบ, ลบ = ยกเลิกใบ (คืนของเข้าล็อตเดิม), เพิ่ม = เบิก + พรีวิวล็อต
+  // บรรทัดผูกผู้ป่วยต้องมี patient.view ด้วย (backend ตรวจตอนบันทึก)
+  {
+    key: 'stock_issue',
+    route: '/stock/issues',
+    fallbackLabel: 'เบิกจ่าย',
+    actions: CRUD,
+    actionLabels: { delete: 'ยกเลิก' },
+  },
   { key: 'shift', route: null, fallbackLabel: 'ตารางเวร (ยังไม่มีหน้า)', actions: ['view', 'update'] },
   // audit.view ตัวเดียวคุมทุกหน้าใต้ "ประวัติ" (ประวัติการเข้าออก /audit/auth, ประวัติการใช้งาน)
   { key: 'audit', route: '/audit/auth', fallbackLabel: 'ประวัติการเข้าออก', actions: ['view'] },

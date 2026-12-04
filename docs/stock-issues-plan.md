@@ -363,9 +363,9 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
   - เลือกได้เฉพาะผู้ป่วยที่ใช้งานอยู่
 - `issueErrorMessage(err: unknown): string` (ตารางแปลข้อความทุกตัวจาก Task 3–7) และ `insufficientStockOf(err: unknown): { itemId: string; available: number } | null` (อ่าน `ApiError.body`)
 
-- [ ] **Step 1:** เขียนโค้ด และให้หน้ารับเข้าใช้ `CancelDocumentDialog` (title "ยกเลิกใบรับ {docNo}")
-- [ ] **Step 2:** `cd frontend && bun run build && bun run lint` ต้องผ่าน
-- [ ] **Step 3: ตรวจมือ** — ยกเลิกใบรับได้เหมือนเดิม และเหตุผลว่างต้องกดยืนยันไม่ได้
+- [x] **Step 1:** เขียนโค้ด และให้หน้ารับเข้าใช้ `CancelDocumentDialog` (title "ยกเลิกใบรับ {docNo}")
+- [x] **Step 2:** `cd frontend && bun run build && bun run lint` ต้องผ่าน
+- [x] **Step 3: ตรวจมือ** — ยกเลิกใบรับได้เหมือนเดิม และเหตุผลว่างต้องกดยืนยันไม่ได้
 
 ### Task 10: หน้ารายการ + รายละเอียด + แก้หัวใบ + การเชื่อมต่อ
 **Files:**
@@ -376,11 +376,11 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
 
 **Interfaces — Consumes:** Task 9 และ `usePagePermissions('stock_issue')` + `usePagePermissions('patient').canView`
 
-- [ ] **Step 1:** เขียนหน้าตาม spec "หน้าจอใบเบิก"
+- [x] **Step 1:** เขียนหน้าตาม spec "หน้าจอใบเบิก"
   - ค้นหาด้วยเลขใบ/เลขอ้างอิง, ปลายทาง, ปีงบ, สถานะ แบบหน้ารับเข้า
   - detail เรียก `patientsApi.list()` เฉพาะเมื่อ `canView` ของ patient เท่านั้น
-- [ ] **Step 2:** `bun run build && bun run lint` ต้องผ่าน
-- [ ] **Step 3: ตรวจมือ** (เปิดแอปด้วย skill `run`)
+- [x] **Step 2:** `bun run build && bun run lint` ต้องผ่าน
+- [x] **Step 3: ตรวจมือ** (เปิดแอปด้วย skill `run`)
   - เมนู "เบิกจ่าย" อยู่ใต้กลุ่มคลัง
   - ปุ่มแสดงตามสิทธิ์
   - ดูใบในมุมมอง role ที่ไม่มี `patient.view` (หน้า role-preview) ต้องเห็น "ผูกผู้ป่วย" และไม่มีคำขอ `/api/patients` (Review Focus 2)
@@ -391,11 +391,11 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
 
 **Interfaces — Consumes:** `previewIssue`, `createIssue`, `insufficientStockOf` (Task 9)
 
-- [ ] **Step 1:** เขียนฟอร์มตาม spec
+- [x] **Step 1:** เขียนฟอร์มตาม spec
   - **หัวใบ:**
     - วันที่ตั้งต้น `todayIso()` และปีงบเติมจากวันที่แบบฟอร์มรับ
     - ปลายทาง combobox เสนอค่าเดิม
-    - คำเตือน "อย่าใส่ชื่อ/HN ผู้ป่วย — ผูกผู้ป่วยที่บรรทัด"
+    - คำเตือน "อย่าใส่ชื่อ/HN ผู้ป่วย (ผูกผู้ป่วยที่บรรทัดแทน)"
   - **บรรทัด:**
     - เลือกรายการจาก options (มีแต่ของที่มี) แสดงคงเหลือ และป้าย "ปิดใช้งาน"
     - หน่วย/จำนวน และข้อความแปลงหน่วยแบบฟอร์มรับ
@@ -404,18 +404,18 @@ pub(super) fn allocate(lots: &[LotStock], lines: &[LineRequest], issued_on: Naiv
   - **พรีวิว:**
     - `useEffect` + `setTimeout` 300 ms (ไม่เพิ่ม library)
     - ส่งเฉพาะบรรทัดที่ครบ (รายการ + หน่วย + จำนวน > 0) แล้วแมปผลกลับด้วย key ของบรรทัด
-    - แสดง "lot A123 (หมด 31/03/2570) 20 เม็ด · …" และ "ล็อตไม่ระบุ" ส่วนของไม่พอแสดงตัวแดง "ไม่พอ — เบิกได้ N <หน่วยฐาน>"
+    - แสดง "lot A123 (หมด 31/03/2570) 20 เม็ด · …" และ "ล็อตไม่ระบุ" ส่วนของไม่พอแสดงตัวแดง "ไม่พอ (เบิกได้ N <หน่วยฐาน>)"
   - **บันทึก:**
     - กดได้เมื่อทุกบรรทัดครบและพอ และพรีวิวไม่ค้าง
     - ถ้าได้ 409 `insufficientStockOf` ให้พรีวิวใหม่และไฮไลต์บรรทัดของ `itemId`
-- [ ] **Step 2:** `bun run build && bun run lint` ต้องผ่าน
-- [ ] **Step 3: ตรวจมือ**
+- [x] **Step 2:** `bun run build && bun run lint` ต้องผ่าน
+- [x] **Step 3: ตรวจมือ**
   - เบิกจริงหลายล็อต พรีวิวต้องตรงกับรายละเอียดหลังบันทึก
   - บรรทัดที่กรอกไม่ครบระหว่างพิมพ์ต้องไม่ขึ้น error (Review Focus 1)
   - ของหมดอายุทั้งหมดขึ้น "เบิกได้ 0"
   - เบิกตัดหน้าจากอีกแท็บแล้วฟอร์มต้องไฮไลต์บรรทัด
   - ใช้บนจอกว้างประมาณ 390px ได้
-- [ ] **Step 4:** แก้ `inventory-design.md` สถานะเป็น "ทำแล้วทั้งหมด"
+- [x] **Step 4:** แก้ `inventory-design.md` สถานะเป็น "ทำแล้วทั้งหมด"
 - [ ] **Step 5: จุด commit ที่ 2** — ถามผู้ใช้ก่อน commit (`feat(ui): stock issue page with FEFO preview`) และถาม push แยก
 
 ## Execution

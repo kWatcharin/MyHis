@@ -53,7 +53,8 @@ my-his/
 │                             (หน้า + dialog ของหน้านั้น) ส่วนไฟล์ที่ใช้ร่วมกันหลายหน้า (*Api.ts ฯลฯ) อยู่ที่ราก
 │                             ของฟีเจอร์ เช่น admin/{roles,pages,diseases,...}/, admin/master/ (หน้า master
 │                             แบบ config), audit/{activity-history,auth-history}/, lab-visits/{groups,group-detail,print}/,
-│                             stock/receipts/ (หน้ารับเข้า — stockApi.ts ที่ราก stock/)
+│                             stock/{receipts,issues}/ (หน้ารับเข้า/เบิกจ่าย — stockApi.ts, CancelDocumentDialog.tsx
+│                             ที่ราก stock/), patients/PatientCombobox.tsx (ช่องเลือกผู้ป่วยทีละคน ใช้ในฟอร์มเบิก)
 └─ backend/
    ├─ Cargo.toml
    ├─ Dockerfile

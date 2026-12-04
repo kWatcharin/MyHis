@@ -33,8 +33,8 @@ import type {
   StockReceiptHeaderInput,
   StockReceiptInput,
 } from '../stockApi'
+import { CancelDocumentDialog } from '../CancelDocumentDialog'
 import { RECEIPT_TYPE_LABELS, stockApi } from '../stockApi'
-import { CancelReceiptDialog } from './CancelReceiptDialog'
 import { receiptErrorMessage } from './receiptErrors'
 import { StockReceiptDetailDialog } from './StockReceiptDetailDialog'
 import { StockReceiptFormDialog } from './StockReceiptFormDialog'
@@ -58,6 +58,9 @@ export function StockReceiptsPage() {
   const { items: receipts, status, refetch } = useAdminList(stockApi.listReceipts)
   const [options, setOptions] = useState<ReceiptOptions | null>(null)
   const [isCreating, setIsCreating] = useState(false)
+  // เปลี่ยนทุกครั้งที่เปิดฟอร์ม = ได้ฟอร์มใหม่ทั้งชุด — reset ของ react-hook-form ทิ้งค่าบรรทัดของรอบก่อนค้างไว้ได้
+  // (เพิ่มบรรทัดแล้วปิด เปิดใหม่กรอกครบ กดบันทึกแล้วไม่ส่ง เพราะบรรทัดที่มองไม่เห็นตรวจไม่ผ่าน)
+  const [formKey, setFormKey] = useState(0)
   const [viewing, setViewing] = useState<StockReceipt | null>(null)
   const [detail, setDetail] = useState<StockReceiptDetail | null>(null)
   const [detailFailed, setDetailFailed] = useState(false)
@@ -90,6 +93,7 @@ export function StockReceiptsPage() {
   // ตัวเลือกของฟอร์ม โหลดใหม่ทุกครั้งที่เปิดฟอร์ม (เผื่อมีการแก้รายการ/ปีงบระหว่างที่หน้านี้เปิดค้าง)
   const openCreate = useCallback(async () => {
     setOptions(null)
+    setFormKey((key) => key + 1)
     setIsCreating(true)
     try {
       setOptions(await stockApi.receiptOptions())
@@ -250,6 +254,7 @@ export function StockReceiptsPage() {
       </Card>
 
       <StockReceiptFormDialog
+        key={formKey}
         open={isCreating}
         onOpenChange={setIsCreating}
         options={options}
@@ -270,8 +275,12 @@ export function StockReceiptsPage() {
         }}
         onSubmit={handleUpdate}
       />
-      <CancelReceiptDialog
-        receipt={cancelling}
+      <CancelDocumentDialog
+        title={cancelling ? `ยกเลิกใบรับ ${cancelling.docNo}` : null}
+        description="ระบบจะลงรายการกลับยอดของทุกบรรทัดในใบนี้ออกจากคลัง (ใบเดิมยังอยู่ในรายการพร้อมสถานะยกเลิก) ยกเลิกแล้วทำย้อนไม่ได้ ถ้าของถูกเบิกไปแล้วบางส่วนจะยกเลิกไม่ได้"
+        inputId="receipt-cancel-reason"
+        confirmLabel="ยกเลิกใบรับ"
+        reasonHint="เช่น กรอกจำนวนผิด, รับผิดรายการ"
         onOpenChange={(open) => {
           if (!open) setCancelling(null)
         }}
