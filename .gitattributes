@@ -1,0 +1,4 @@
+# migration ของ sqlx ต้องเป็น LF เสมอ: checksum ใน _sqlx_migrations คิดจากไบต์ของไฟล์ ถ้า checkout เป็น CRLF
+# (core.autocrlf=true บน Windows) image ที่ build จาก working tree จะฝังไฟล์ CRLF และ backend ล้มตอนเริ่ม
+# ด้วย VersionMismatch (เกิดแล้ว 2026-12-04 หลัง rebase)
+backend/migrations/*.sql text eol=lf
