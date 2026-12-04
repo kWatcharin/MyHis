@@ -1,0 +1,80 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select i.id as \"id: ItemId\", i.uuid as public_id, i.name, c.name as category_name,\n                  u.uuid as base_unit_public_id, u.name as base_unit_name, i.track_lot, i.track_expiry,\n                  i.patient_linkable, i.is_active, s.on_hand as \"on_hand!\"\n           from item i\n           join item_category c on c.id = i.category_id\n           join item_unit u on u.id = i.base_unit_id\n           join (select sl.item_id, sum(b.qty_on_hand)::bigint as on_hand\n                 from stock_lot sl\n                 join stock_balance b on b.lot_id = sl.id\n                 group by sl.item_id\n                 having sum(b.qty_on_hand) > 0) s on s.item_id = i.id\n           where i.deleted_at is null\n           order by c.sort_order, c.name, i.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: ItemId",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "public_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "category_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "base_unit_public_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 5,
+        "name": "base_unit_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "track_lot",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "track_expiry",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 8,
+        "name": "patient_linkable",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 9,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 10,
+        "name": "on_hand!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "668963e6225ed18a6cf47234ebb29187280ce98824fcdbad1c0237aba2d70817"
+}

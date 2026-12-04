@@ -10,6 +10,7 @@ use sqlx::{Postgres, Transaction};
 
 use super::RepositoryError;
 use crate::domain::{ItemId, StockLotId, UserId};
+use crate::stock::fefo::LotStock;
 
 /// ชนิดของ movement — ตรงกับ CHECK `stock_movement_type_check` (ขั้นเบิก/ปรับยอดเพิ่มชนิดของตัวเอง)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +19,8 @@ pub enum MovementType {
     Opening,
     /// รับเข้า
     Receive,
+    /// เบิกจ่าย (ติดลบ — ล็อตละแถวต่อบรรทัดตาม FEFO)
+    Issue,
     /// กลับรายการ movement เดิม (ยกเลิกเอกสาร) — จำนวนตรงข้ามกับแถวเดิม
     Reversal,
 }
@@ -27,6 +30,7 @@ impl MovementType {
         match self {
             Self::Opening => "opening",
             Self::Receive => "receive",
+            Self::Issue => "issue",
             Self::Reversal => "reversal",
         }
     }
@@ -163,6 +167,55 @@ pub(super) async fn add_to_balance(
         "update stock_balance set qty_on_hand = qty_on_hand + $2, updated_at = now() where lot_id = $1",
         lot_id.0,
         qty_delta
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// ล็อตที่ยังมีของของรายการเหล่านี้ พร้อมล็อกแถวคงเหลือ (เรียงตาม lot_id กัน deadlock) — ใบเบิกเลือกล็อต FEFO
+/// จากผลนี้หลังล็อกแล้ว ผู้เรียกต้องล็อกแถว item ก่อน (ลำดับเดียวกับใบรับ: item → คงเหลือ)
+/// ล็อตที่คงเหลือ 0 ไม่ถูกล็อก — เบิกจากล็อตนั้นไม่ได้อยู่แล้ว
+pub(super) async fn lock_item_lots_with_stock(
+    tx: &mut Transaction<'_, Postgres>,
+    item_ids: &[i32],
+) -> Result<Vec<LotStock>, RepositoryError> {
+    let rows = sqlx::query_as!(
+        LotStock,
+        r#"select l.id as "lot_id: StockLotId", l.item_id as "item_id: ItemId", l.lot_no,
+                  l.expiry_date, b.qty_on_hand
+           from stock_balance b
+           join stock_lot l on l.id = b.lot_id
+           where l.item_id = any($1) and b.qty_on_hand > 0
+           order by b.lot_id
+           for update of b"#,
+        item_ids
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows)
+}
+
+/// ลง movement ของบรรทัดใบเบิก (`Issue` ติดลบ ล็อตละแถว / `Reversal` บวก อ้าง id ของแถว issue เดิมใน `reverses`)
+pub(super) async fn insert_issue_movement(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: UserId,
+    lot_id: StockLotId,
+    movement_type: MovementType,
+    qty_delta: i32,
+    issue_line_id: i32,
+    reverses: Option<i32>,
+) -> Result<(), RepositoryError> {
+    sqlx::query!(
+        "insert into stock_movement
+           (lot_id, movement_type, qty_delta, issue_line_id, reverses_id, created_by)
+         values ($1, $2, $3, $4, $5, $6)",
+        lot_id.0,
+        movement_type.as_str(),
+        qty_delta,
+        issue_line_id,
+        reverses,
+        actor.0
     )
     .execute(&mut **tx)
     .await?;

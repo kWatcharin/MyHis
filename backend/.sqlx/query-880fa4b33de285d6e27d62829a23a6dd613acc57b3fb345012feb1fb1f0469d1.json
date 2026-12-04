@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select l.uuid as public_id, i.uuid as item_public_id, i.name as item_name,\n                  u.name as unit_name, l.unit_factor, l.quantity, l.base_quantity,\n                  bu.name as base_unit_name, p.uuid as \"patient_public_id?\"\n           from stock_issue_line l\n           join item i on i.id = l.item_id\n           join item_unit u on u.id = l.unit_id\n           join item_unit bu on bu.id = i.base_unit_id\n           left join patient p on p.id = l.patient_id\n           where l.issue_id = $1\n           order by l.sort_order, l.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "public_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "item_public_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "item_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "unit_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "unit_factor",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "quantity",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "base_quantity",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "base_unit_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "patient_public_id?",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "880fa4b33de285d6e27d62829a23a6dd613acc57b3fb345012feb1fb1f0469d1"
+}

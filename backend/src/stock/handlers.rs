@@ -17,6 +17,9 @@ use crate::stock::dto::{
 use crate::stock::repository::ReceiptRow;
 use crate::stock::service::{self, HeaderInput, ReceiptInput, ReceiptLineInput};
 
+/// ใบเบิก (`handlers/issues.rs`) — ไฟล์นี้คงเป็นของใบรับ
+pub(super) mod issues;
+
 fn to_response(row: ReceiptRow) -> ReceiptResponse {
     ReceiptResponse {
         id: row.public_id,

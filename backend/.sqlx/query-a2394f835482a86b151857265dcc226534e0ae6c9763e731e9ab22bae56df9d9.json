@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select l.uuid as line_public_id, sl.lot_no, sl.expiry_date, -m.qty_delta as \"quantity!\"\n           from stock_movement m\n           join stock_issue_line l on l.id = m.issue_line_id\n           join stock_lot sl on sl.id = m.lot_id\n           where l.issue_id = $1 and m.movement_type = 'issue'\n           order by l.sort_order, l.id, sl.expiry_date nulls last, sl.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "line_public_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "lot_no",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "expiry_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 3,
+        "name": "quantity!",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "a2394f835482a86b151857265dcc226534e0ae6c9763e731e9ab22bae56df9d9"
+}

@@ -7,6 +7,8 @@
 //! (แต่ละไฟล์ใน tests/ เป็นคนละ crate จึงมี helper ที่บางไฟล์ไม่ได้ใช้ — ปิด dead_code ไว้)
 #![allow(dead_code)]
 
+pub mod stock;
+
 use std::sync::Arc;
 
 use axum::body::Body;

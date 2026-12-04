@@ -8,6 +8,9 @@ use uuid::Uuid;
 
 use crate::stock::repository::ReceiptType;
 
+/// ใบเบิก (`dto/issues.rs`) — ไฟล์นี้คงเป็นของใบรับ + ตัวเลือกที่ใช้ร่วม (`UnitOption`, `BudgetYearOption`)
+pub(super) mod issues;
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ReceiptLineRequest {

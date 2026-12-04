@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select deleted_at is null as \"present!\"\n           from item\n           where id in (select item_id from stock_issue_line where issue_id = $1)\n           order by id\n           for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "present!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ae076298a71867ec762d8f4625ffc2c2ca4982ad1d35779b92bb3817ccc52be6"
+}

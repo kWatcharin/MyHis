@@ -1,10 +1,12 @@
 //! กฎของโมดูล stock (ธุรกรรมคลัง — docs/inventory-design.md ข้อ 5): สิทธิ์ราย action, ตรวจค่าเอกสาร, แปลงผลของ
 //! repository เป็น error เชิงธุรกิจ ห้าม import ชนิดข้อมูลของ Axum (docs/auth-design.md ข้อ 3)
-//! แยกไฟล์ตามเอกสาร (`receipts` = ใบรับเข้า + ยอดยกมา) แบบ `users/service/` — ขั้นเบิก/นับ/ปรับยอดเพิ่มไฟล์ของตัวเอง
+//! แยกไฟล์ตามเอกสาร (`receipts` = ใบรับเข้า + ยอดยกมา, `issues` = ใบเบิก เรียกเป็น `service::issues::create`) แบบ
+//! `users/service/` — ขั้นนับ/ปรับยอดเพิ่มไฟล์ของตัวเอง
 //!
 //! **จุดตรวจสิทธิ์**: ทุกฟังก์ชันรับ `actor: &CurrentUser` เป็นพารามิเตอร์แรกและเช็คสิทธิ์ของ action นั้นที่นี่
 //! — id ขาเข้าเป็น uuid (`public_id`) แล้ว resolve เป็น id ภายในเอง
 
+pub mod issues;
 mod receipts;
 
 pub use receipts::*;
@@ -23,6 +25,10 @@ pub enum StockError {
     Validation(String),
     #[error("not found")]
     NotFound,
+    /// ใบเบิก: ของไม่พอ ณ วันที่เบิก — `item_id` = uuid ของรายการ, `available` = ยอดที่ยังเบิกได้ (หน่วยฐาน)
+    /// ไม่มีข้อมูลผู้ป่วย
+    #[error("insufficient stock")]
+    InsufficientStock { item_id: uuid::Uuid, available: i32 },
     #[error(transparent)]
     Repository(#[from] RepositoryError),
 }

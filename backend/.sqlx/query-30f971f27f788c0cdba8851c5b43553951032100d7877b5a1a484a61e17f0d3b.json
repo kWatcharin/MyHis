@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select l.id as \"lot_id: StockLotId\", l.item_id as \"item_id: ItemId\", l.lot_no,\n                  l.expiry_date, b.qty_on_hand\n           from stock_balance b\n           join stock_lot l on l.id = b.lot_id\n           where l.item_id = any($1) and b.qty_on_hand > 0",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lot_id: StockLotId",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "item_id: ItemId",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "lot_no",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "expiry_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 4,
+        "name": "qty_on_hand",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "30f971f27f788c0cdba8851c5b43553951032100d7877b5a1a484a61e17f0d3b"
+}

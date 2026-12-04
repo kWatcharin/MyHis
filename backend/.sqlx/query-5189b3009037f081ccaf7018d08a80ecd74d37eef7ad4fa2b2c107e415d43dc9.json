@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select destination as \"destination!\"\n           from stock_issue\n           group by destination\n           order by max(created_at) desc\n           limit $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "destination!",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5189b3009037f081ccaf7018d08a80ecd74d37eef7ad4fa2b2c107e415d43dc9"
+}

@@ -24,6 +24,7 @@ import { LabVisitPrintPage } from '@/features/lab-visits/print/LabVisitPrintPage
 import { PatientsPage } from '@/features/patients/PatientsPage'
 import { RegisterPage } from '@/features/registration/RegisterPage'
 import { SqlConsolePage } from '@/features/sql-console/SqlConsolePage'
+import { StockIssuesPage } from '@/features/stock/issues/StockIssuesPage'
 import { StockReceiptsPage } from '@/features/stock/receipts/StockReceiptsPage'
 import { UsersPage } from '@/features/users/UsersPage'
 
@@ -141,6 +142,15 @@ function App() {
           element={
             <RequireAuth permission="stock_receipt.view">
               <StockReceiptsPage />
+            </RequireAuth>
+          }
+        />
+        {/* เบิกจ่าย (เพจย่อยของกลุ่ม "คลัง") — ตัดคลังแบบ FEFO ทันทีที่บันทึก */}
+        <Route
+          path="/stock/issues"
+          element={
+            <RequireAuth permission="stock_issue.view">
+              <StockIssuesPage />
             </RequireAuth>
           }
         />

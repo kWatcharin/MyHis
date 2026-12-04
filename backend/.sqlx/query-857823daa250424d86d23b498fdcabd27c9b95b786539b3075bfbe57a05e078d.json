@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select m.id, m.lot_id as \"lot_id: StockLotId\", m.qty_delta,\n                  m.issue_line_id as \"issue_line_id!\"\n           from stock_movement m\n           join stock_issue_line il on il.id = m.issue_line_id\n           where il.issue_id = $1 and m.movement_type = 'issue'\n           order by m.lot_id, m.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "lot_id: StockLotId",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "qty_delta",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "issue_line_id!",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "857823daa250424d86d23b498fdcabd27c9b95b786539b3075bfbe57a05e078d"
+}

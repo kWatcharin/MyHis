@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into stock_doc_counter (doc_type, budget_year_id, last_no)\n         values ('issue', $1, 1)\n         on conflict (doc_type, budget_year_id)\n         do update set last_no = stock_doc_counter.last_no + 1\n         returning last_no as \"last_no!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "last_no!",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "39eac51045c0a2954fa60a1e33ded1513c03732288c7af53c33e1be6eb901d9b"
+}

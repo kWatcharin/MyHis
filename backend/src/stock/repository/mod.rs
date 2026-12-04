@@ -1,15 +1,19 @@
 //! query SQLx ของโมดูล stock (ห้ามรู้เรื่อง HTTP) ใช้ query!/query_as! ตรวจตอน compile ไม่ประกอบ SQL ด้วย format!
 //! (docs/rust-guidelines.md ข้อ 11) แยกไฟล์: `ledger` = แกนที่ทุกเอกสารใช้ร่วม (ล็อต, movement, คงเหลือ) และ
-//! `receipts` = ใบรับเข้า — ขั้นเบิก/นับ/ปรับยอดเพิ่มไฟล์ของเอกสารตัวเองแล้วเรียก `ledger` แบบเดียวกัน
+//! `lookups` = ค้นปีงบ/รายการ/หน่วยแปลงที่ทุกเอกสารใช้ตรวจ, `receipts` = ใบรับเข้า, `issues` = ใบเบิก (เรียกผ่าน
+//! `repository::issues::…`) — ขั้นนับ/ปรับยอดเพิ่มไฟล์ของเอกสารตัวเองแล้วเรียก `ledger` แบบเดียวกัน
 //!
 //! อ่านตาราง item / item_unit / item_unit_conversion / budget_year ตรง ๆ ไม่เรียก service ของโมดูลนั้น
 //! (โมดูลฟีเจอร์ไม่เรียกกันเอง — แบบเดียวกับที่ item อ่านหมวด/หน่วย)
 //!
 //! ledger เพิ่มได้อย่างเดียว (DB มี trigger กันแก้/ลบ) และทุกการเปลี่ยนยอดเกิดในทรานแซกชันเดียวกับเอกสาร + `audit_log`
 
+pub mod issues;
 mod ledger;
+mod lookups;
 mod receipts;
 
+pub use lookups::*;
 pub use receipts::*;
 
 use chrono::NaiveDate;

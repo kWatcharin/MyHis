@@ -40,6 +40,10 @@ pub enum AppError {
     #[error("{0}")]
     Conflict(String),
 
+    /// ใบเบิก: ของไม่พอ → 409 พร้อม `itemId` + `available` (หน่วยฐาน ณ วันที่เบิก) ให้หน้าเว็บไฮไลต์บรรทัด
+    #[error("insufficient stock")]
+    InsufficientStock { item_id: uuid::Uuid, available: i32 },
+
     #[error("{0}")]
     Validation(String),
 
@@ -363,6 +367,9 @@ impl From<crate::stock::StockError> for AppError {
             StockError::Conflict(msg) => AppError::Conflict(msg),
             StockError::Validation(msg) => AppError::Validation(msg),
             StockError::NotFound => AppError::NotFound,
+            StockError::InsufficientStock { item_id, available } => {
+                AppError::InsufficientStock { item_id, available }
+            }
             StockError::Repository(e) => e.into(),
         }
     }
@@ -488,7 +495,7 @@ impl AppError {
             AppError::Unauthenticated => StatusCode::UNAUTHORIZED,
             AppError::Forbidden | AppError::ForbiddenWithReason(_) => StatusCode::FORBIDDEN,
             AppError::NotFound => StatusCode::NOT_FOUND,
-            AppError::Conflict(_) => StatusCode::CONFLICT,
+            AppError::Conflict(_) | AppError::InsufficientStock { .. } => StatusCode::CONFLICT,
             AppError::Validation(_)
             | AppError::QueryFailed(_)
             | AppError::StatementNotAllowed(_) => StatusCode::BAD_REQUEST,
@@ -509,6 +516,11 @@ struct ErrorBody {
     /// เฉพาะ login ไม่ผ่าน: เหลือโอกาสอีกกี่ครั้งก่อนล็อก
     #[serde(skip_serializing_if = "Option::is_none")]
     remaining_attempts: Option<i32>,
+    /// เฉพาะใบเบิกที่ของไม่พอ: uuid ของรายการ และยอดที่ยังเบิกได้ (หน่วยฐาน)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    item_id: Option<uuid::Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    available: Option<i32>,
     /// เฉพาะหน้า SQL: ข้อความ, SQLSTATE และตำแหน่ง (ตัวอักษรที่เท่าไรในคำสั่งที่พิมพ์) จาก Postgres
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
@@ -540,6 +552,12 @@ impl IntoResponse for AppError {
             AppError::LoginRejected { remaining_attempts } => Some(*remaining_attempts),
             _ => None,
         };
+        let (item_id, available) = match &self {
+            AppError::InsufficientStock { item_id, available } => {
+                (Some(*item_id), Some(*available))
+            }
+            _ => (None, None),
+        };
         let (detail, code, position) = match &self {
             AppError::QueryFailed(failure) => (
                 Some(failure.message.clone()),
@@ -560,6 +578,8 @@ impl IntoResponse for AppError {
             Json(ErrorBody {
                 error: message,
                 remaining_attempts,
+                item_id,
+                available,
                 message: detail,
                 code,
                 position,

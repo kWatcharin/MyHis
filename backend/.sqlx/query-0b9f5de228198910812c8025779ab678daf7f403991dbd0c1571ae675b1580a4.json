@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select s.id as \"id: StockIssueId\", s.uuid as public_id, s.doc_no,\n                  b.uuid as budget_year_public_id, b.year as budget_year, s.issued_on, s.destination,\n                  s.ref_no, s.note,\n                  (select count(*) from stock_issue_line l where l.issue_id = s.id) as \"line_count!\",\n                  exists (select 1 from stock_issue_line l\n                          where l.issue_id = s.id and l.patient_id is not null) as \"has_patient!\",\n                  cu.display_name as created_by_name, s.created_at,\n                  xu.display_name as \"cancelled_by_name?\", s.cancelled_at, s.cancel_reason\n           from stock_issue s\n           join budget_year b on b.id = s.budget_year_id\n           join users cu on cu.id = s.created_by\n           left join users xu on xu.id = s.cancelled_by\n           where $1::uuid is null or s.uuid = $1\n           order by s.issued_on desc, s.id desc",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: StockIssueId",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "public_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "doc_no",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "budget_year_public_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "budget_year",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "issued_on",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 6,
+        "name": "destination",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "ref_no",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "note",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "line_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 10,
+        "name": "has_patient!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 11,
+        "name": "created_by_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 13,
+        "name": "cancelled_by_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 14,
+        "name": "cancelled_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "cancel_reason",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null,
+      null,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "0b9f5de228198910812c8025779ab678daf7f403991dbd0c1571ae675b1580a4"
+}

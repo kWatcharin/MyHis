@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into stock_issue\n             (doc_no, budget_year_id, issued_on, destination, ref_no, note, created_by, updated_by)\n           values ($1, $2, $3, $4, $5, $6, $7, $7)\n           returning id as \"id: StockIssueId\", uuid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id: StockIssueId",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "uuid",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Int4",
+        "Date",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "6b39dc9c0c2ed136025a3017394625b856230c5aa65b040a80072af7c4d24b39"
+}
