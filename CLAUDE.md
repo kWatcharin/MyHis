@@ -57,7 +57,9 @@ my-his/
 │                             ของฟีเจอร์ เช่น admin/{roles,pages,diseases,...}/, admin/master/ (หน้า master
 │                             แบบ config), audit/{activity-history,auth-history}/, lab-visits/{groups,group-detail,print}/,
 │                             stock/{receipts,issues}/ (หน้ารับเข้า/เบิกจ่าย — stockApi.ts, CancelDocumentDialog.tsx
-│                             ที่ราก stock/), patients/PatientCombobox.tsx (ช่องเลือกผู้ป่วยทีละคน ใช้ในฟอร์มเบิก)
+│                             ที่ราก stock/), patients/PatientCombobox.tsx (ช่องเลือกผู้ป่วยทีละคน ใช้ในฟอร์มเบิก),
+│                             ai/chat/ (หน้า AI › Chat /ai/chat สิทธิ์ `ai_chat.view` — mockup ตอบปลอมใน mockChat.ts
+│                             ยังไม่ต่อ API, ไม่เก็บแชตลง localStorage)
 └─ backend/
    ├─ Cargo.toml
    ├─ Dockerfile
@@ -184,7 +186,7 @@ cargo fmt
 
 # frontend (ใน frontend/)
 node_modules/.bin/tsc -b && bun run lint && bun run build
-bun test                       # unit test (tests/ — ตอนนี้มีคณิตจัดขนาดเกลียว DNA ของหน้า login)
+bun test                       # unit test (tests/ — คณิตจัดขนาดเกลียว DNA ของหน้า login, ตรรกะแชต mockup)
 
 # chatbot (ใน chatbot/) — pyrefly ต้องผ่านก่อนรันทุกครั้ง
 uv sync
