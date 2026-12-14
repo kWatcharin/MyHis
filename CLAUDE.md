@@ -17,7 +17,7 @@
 | Database | PostgreSQL 16 | |
 | Reverse proxy | Caddy | จัดการ TLS อัตโนมัติ |
 | Frontend | ยังไม่ตัดสินใจ | เน้นใช้งานบนมือถือ |
-| Chatbot | Python 3.14 + FastAPI | service แยก `chatbot/` (วางโครง): uv, ruff, pyrefly, pytest, pydantic-settings, httpx, psycopg 3, gunicorn + uvicorn worker — เรียกได้จาก backend เท่านั้น |
+| Chatbot | Python 3.14 + FastAPI | service แยก `chatbot/` (มี `POST /chat` แบบ mock ยังไม่ต่อ LLM จริง): uv, ruff, pyrefly, pytest, pydantic-settings, httpx, psycopg 3, gunicorn + uvicorn worker — เรียกได้จาก backend เท่านั้น |
 | Deploy | Docker Compose บนเซิร์ฟเวอร์เดียว | |
 
 Cache และ message queue **ยังไม่ใช้** อย่าเพิ่มเข้ามาจนกว่าจะมีปัญหาจริงที่แก้ด้วยวิธีอื่นไม่ได้
@@ -40,9 +40,12 @@ my-his/
 │  └─ ui-3d-backdrop.md        พื้นหลัง 3D (Three.js DNA helix) ของหน้าทางเข้า: ใช้ที่ไหน/ห้ามใช้, สีตามธีม, งบประสิทธิภาพ, checklist
 ├─ ops/                        Caddyfile, สคริปต์ backup/restore, patient_decrypt.py (ถอดคอลัมน์ที่เข้ารหัสนอกแอป ให้ผู้ใช้รันเอง)
 │                              check-deploy.sh (ตรวจ stack ที่รันอยู่), check-cloudflare-ips.sh (เทียบช่วง IP Cloudflare ใน Caddyfile) — อ่านอย่างเดียว
-├─ chatbot/                   Python/FastAPI (src layout): src/my_his_chatbot/{main,config,deps}.py + <ฟีเจอร์>/{router,service,
+├─ chatbot/                   Python/FastAPI (src layout): src/my_his_chatbot/{main,config,deps,errors}.py + <ฟีเจอร์>/{router,service,
 │                             repository,schemas}.py, db/pool.py (psycopg async — เปิดเมื่อตั้ง CHATBOT_DATABASE_URL),
-│                             scripts/dev.py (dev server), tests/ — ได้ env เฉพาะ CHATBOT_*; อยู่วง `chat` กับ backend เท่านั้น
+│                             chat/ = POST /chat ตอบด้วย LLM ปลอม (llm_client.py เรียกผ่าน httpx, mock_llm.py = MockTransport
+│                             เมื่อ CHATBOT_LLM_MODE=mock ค่าปริยาย), errors.py = exception → HTTP ที่เดียว (422 ไม่ echo ข้อความ),
+│                             scripts/dev.py (dev server), tests/, docs/reading-guide.md (คู่มืออ่านโค้ด + mermaid)
+│                             — ได้ env เฉพาะ CHATBOT_*; อยู่วง `chat` กับ backend เท่านั้น
 ├─ frontend/src/
 │  ├─ App.tsx                 รวม route ทุกหน้า
 │  ├─ components/ui/          คอมโพเนนต์ shadcn   components/layout/  ส่วนประกอบหน้าที่ใช้ร่วมกัน
@@ -202,7 +205,9 @@ session หมดอายุ, logout แล้วใช้ cookie เดิม�
 
 - `docs/rust-guidelines.md` — กฎการเขียน Rust: error, async, SQLx, log, เทส, สิ่งที่ยังไม่ต้องทำ
 - `docs/python-guidelines.md` — กฎการเขียน Python ของ chatbot (เลขข้อตรงกับฉบับ Rust) + ด่านบังคับ pyrefly
-- `chatbot/README.md` — วิธีรัน/เช็ก chatbot และงานถัดไป (proxy ใน backend, role DB, ผู้ให้บริการ LLM)
+- `chatbot/README.md` — วิธีรัน/เช็ก chatbot และงานถัดไป (proxy ใน backend, role DB, ผู้ให้บริการ LLM, เปลี่ยน mock เป็น LLM จริง)
+- `chatbot/docs/reading-guide.md` — คู่มืออ่านโค้ด chatbot สำหรับคนมาใหม่: ลำดับการอ่านไฟล์, แผนภาพ mermaid (ใครเรียกใคร,
+  ชีวิตของ request, ทาง error, lifespan, เทส), แนวคิด FastAPI → ไฟล์
 - `docs/auth-design.md` — โมเดล session, ตารางฐานข้อมูล, API, flow, การจัดการสิทธิ์
 - `docs/infrastructure.md` — การวาง container, network, backup, การตั้งค่าเครื่อง
 - `docs/security-audit.md` — ผล security audit 2 รอบ (รอบสองแก้แล้ว 2026-10-24), ข้อที่ยังเหลือ (Turnstile key จริง, Cloudflare + firewall origin, ยืนยัน IP จริงบนเครื่องจริง) และรายการตอน deploy

@@ -27,8 +27,9 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 @pytest.fixture
 def settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     """Settings ที่ไม่ขึ้นกับ chatbot/.env และ CHATBOT_* ใน shell ของคนรันเทส."""
-    for name in ("CHATBOT_LOG_LEVEL", "CHATBOT_WORKERS", "CHATBOT_HTTP_TIMEOUT_SECONDS", "CHATBOT_DATABASE_URL"):
-        monkeypatch.delenv(name, raising=False)
+    # ไล่ล้าง CHATBOT_<ชื่อฟิลด์> จาก model_fields — เพิ่มฟิลด์ใหม่ใน Settings แล้วไม่ต้องจำมาแก้ที่นี่
+    for field_name in Settings.model_fields:
+        monkeypatch.delenv(f"CHATBOT_{field_name.upper()}", raising=False)
     return Settings(_env_file=None)
 
 
