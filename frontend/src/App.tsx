@@ -12,6 +12,7 @@ import { PagesSettingsPage } from '@/features/admin/pages/PagesSettingsPage'
 import { PatientGroupsSettingsPage } from '@/features/admin/patient-groups/PatientGroupsSettingsPage'
 import { PrenamesSettingsPage } from '@/features/admin/prenames/PrenamesSettingsPage'
 import { RolesSettingsPage } from '@/features/admin/roles/RolesSettingsPage'
+import { AiChatPage } from '@/features/ai/chat/AiChatPage'
 import { ActivityHistoryPage } from '@/features/audit/activity-history/ActivityHistoryPage'
 import { AuthHistoryPage } from '@/features/audit/auth-history/AuthHistoryPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
@@ -185,6 +186,15 @@ function App() {
           element={
             <RequireAuth permission="sql.view">
               <SqlConsolePage />
+            </RequireAuth>
+          }
+        />
+        {/* แชต AI (เพจ "Chat" ใต้กลุ่ม "AI") — หน้าตัวอย่าง ตอบปลอมในหน้าเว็บ ยังไม่ต่อ chatbot */}
+        <Route
+          path="/ai/chat"
+          element={
+            <RequireAuth permission="ai_chat.view">
+              <AiChatPage />
             </RequireAuth>
           }
         />

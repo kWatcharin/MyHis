@@ -71,6 +71,9 @@ async fn migration_turns_menu_groups_into_main_pages(pool: PgPool) {
             "- รับเข้า /stock/receipts",
             // ใบเบิก (20261102100000_stock_issues.sql) ต่อจากรับเข้าในกลุ่มเดียวกัน
             "- เบิกจ่าย /stock/issues",
+            // กลุ่ม AI (20261214100000_ai_chat_page.sql) ต่อท้ายเมนูชั้นบน
+            "AI (กลุ่ม)",
+            "- Chat /ai/chat",
         ]
     );
 
@@ -125,8 +128,26 @@ async fn migration_converts_groups_set_through_the_ui(pool: PgPool) {
             .fetch_all(&pool)
             .await
             .unwrap();
-    // "คลัง" มาจาก migration stock_receipts (ต่อท้ายเมนูชั้นบน)
-    assert_eq!(headers, ["ลงทะเบียน", "Lab", "สิทธิ์", "การตั้งค่า", "คลัง"]);
+    // "คลัง" มาจาก migration stock_receipts, "AI" จาก ai_chat_page (ต่อท้ายเมนูชั้นบนทั้งคู่)
+    assert_eq!(headers, ["ลงทะเบียน", "Lab", "สิทธิ์", "การตั้งค่า", "คลัง", "AI"]);
+}
+
+/// หน้าแชต AI (mockup) ผูก ai_chat.view และ role ระบบ admin ได้สิทธิ์นี้จาก migration
+#[sqlx::test]
+async fn ai_chat_page_is_seeded_for_admin(pool: PgPool) {
+    let (label, group, permission) = common::seeded_page(&pool, "/ai/chat").await;
+    assert_eq!(label, "Chat");
+    assert_eq!(group.as_deref(), Some("AI"));
+    assert_eq!(permission, "ai_chat.view");
+
+    let admin_has_it: bool = sqlx::query_scalar(
+        "select exists (select 1 from role_permissions rp join roles r on r.id = rp.role_id
+                        where r.name = 'admin' and r.is_system and rp.permission = 'ai_chat.view')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(admin_has_it);
 }
 
 async fn menu_labels(app: &Router, cookie: &str) -> Vec<(String, Value, Value)> {

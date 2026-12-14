@@ -144,6 +144,8 @@ primary key คือ (`user_id`, `role_id`) ต้องมี index บน `ro
 ตั้งค่ารายการคลัง ที่ migration `20261026100000_inventory_masters.sql` ต่อท้ายกลุ่มโดยไม่ขยับลำดับเดิม) และ "คลัง"
 (รับเข้า `/stock/receipts` — ต้อง `stock_receipt.view`; migration `20261028100000_stock_receipts.sql` ต่อท้ายเมนูชั้นบน
 และเบิกจ่าย `/stock/issues` — ต้อง `stock_issue.view`; migration `20261102100000_stock_issues.sql` ต่อจากรับเข้าในกลุ่มเดียวกัน)
+และ "AI" (Chat `/ai/chat` — ต้อง `ai_chat.view`; migration `20261214100000_ai_chat_page.sql` ต่อท้ายเมนูชั้นบน — ตอนนี้เป็นหน้า
+mockup ตอบปลอมในหน้าเว็บ ยังไม่มี endpoint)
 — admin ย้าย/เปลี่ยนชื่อเพจหลักเองได้ผ่านหน้าการตั้งค่าเพจ
 
 **ไม่มี `is_system`** ต่างจาก `roles` โดยตั้งใจ — `is_system` บน `roles` มีไว้กัน role `admin`/`nurse`
@@ -581,7 +583,7 @@ login ที่ไม่สำเร็จต่อ IP จำกัดในแ�
   เด็ดขาด (กันไม่ให้มี user ที่ login ได้แต่ไม่มีสิทธิ์อะไรเลยโดยไม่ตั้งใจ) — `PUT /users/{id}/roles`
   ที่ส่ง array ว่างต้องถูกปฏิเสธด้วย `400`
 - **`Permission` แยกตามเพจ: `<resource>.<action>`** — ปิดตายใน Rust (ตาราง `PERMISSIONS` ใน
-  `backend/src/domain/mod.rs` แต่ละตัวผูกกับ authorization check จริงในโค้ด สร้างผ่าน UI ไม่ได้) มี 68 ตัว —
+  `backend/src/domain/mod.rs` แต่ละตัวผูกกับ authorization check จริงในโค้ด สร้างผ่าน UI ไม่ได้) มี 69 ตัว —
   47 ตัวจาก migration ด้านล่าง, `sql.view` (หน้า SQL เพิ่ม 2026-10-19 — migration `20261019100000` ให้เฉพาะ role
   ระบบ admin เพราะกติกาห้ามให้สิทธิ์เกินตัวเองทำให้ไม่มีใครติ๊กสิทธิ์ที่ยังไม่มีใครถือได้, role อื่นติ๊กเอง ถอดรหัสข้อมูล
   ผู้ป่วยในผลลัพธ์ต้องมี `patient.view` ด้วย และ **อ่าน `audit_log` / ตาราง `users` ได้โดยไม่ต้องมี `audit.view` /
@@ -591,7 +593,8 @@ login ที่ไม่สำเร็จต่อ IP จำกัดในแ�
   `stock_receipt` × ดู/เพิ่ม/แก้ไข/ลบ (เพิ่ม 2026-10-28 — migration `20261028100000` ให้เฉพาะ admin; **ลบ = ยกเลิกใบรับ**
   ลงรายการกลับยอด ไม่ลบแถว หน้าเว็บแสดงป้าย "ยกเลิก", แก้ไข = แก้ข้อความหัวใบเท่านั้น), ใบเบิก `stock_issue` ×
   ดู/เพิ่ม/แก้ไข/ลบ (เพิ่ม 2026-11-02 — migration `20261102100000` ให้เฉพาะ admin; ความหมายแบบใบรับ — **ลบ = ยกเลิกใบเบิก**,
-  พรีวิวล็อตใช้ `create`) ชุดเดิม:
+  พรีวิวล็อตใช้ `create`), แชต AI `ai_chat` × ดู (เพิ่ม 2026-12-14 — migration `20261214100000` ให้เฉพาะ admin;
+  ตอนนี้คุมแค่การเข้าหน้า mockup — เมื่อต่อ chatbot ผ่าน backend แล้ว proxy ต้องตรวจสิทธิ์นี้) ชุดเดิม:
   `patient` (ผู้ป่วย), `lab_visit` (นัดหมายแล็ป), `role`, `page` และ master 6 หน้า (`budget_year`, `disease`,
   `prename`, `nationality`, `patient_group`, `lab`) ได้ `view` / `create` / `update` / `delete` — `user` (ผู้ใช้งาน)
   ไม่มี `delete` (ปิดใช้งานแทน), `lab_visit` มี `export` เพิ่ม, `shift` มี `view` / `update` และ `audit` มี `view`

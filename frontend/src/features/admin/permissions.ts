@@ -84,6 +84,8 @@ export const PERMISSION_RESOURCES: PermissionResource[] = [
       message: 'ถอดรหัสชื่อ/HN ผู้ป่วยในผลลัพธ์ได้เมื่อติ๊ก "ดู" ผู้ป่วยด้วย (ไม่ติ๊ก = เห็นเป็นรหัส)',
     },
   },
+  // แชต AI — ตอนนี้เป็นหน้าตัวอย่าง (ตอบปลอมในหน้าเว็บ) ยังไม่ต่อ chatbot
+  { key: 'ai_chat', route: '/ai/chat', fallbackLabel: 'Chat', actions: ['view'] },
 ]
 
 // ชื่อ action ของเพจนี้ (ชื่อเฉพาะเพจก่อน ไม่มีใช้ชื่อกลาง)
