@@ -1,9 +1,13 @@
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from my_his_chatbot.config import Settings
 from my_his_chatbot.main import create_app
+
+ENV_EXAMPLE = Path(__file__).resolve().parent.parent / ".env.example"
 
 
 def test_settings_read_chatbot_prefixed_env(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
@@ -43,6 +47,60 @@ def test_database_password_does_not_leak_through_repr(monkeypatch: pytest.Monkey
 
     assert "topsecret" not in repr(loaded)
     assert "topsecret" not in str(loaded)
+
+
+def test_llm_defaults_to_mock_without_api_key(settings: Settings) -> None:
+    # ค่าปริยายต้องไม่ออกเน็ตและไม่ต้องมีความลับใด ๆ — clone มารันได้ทันที
+    assert settings.llm_mode == "mock"
+    assert settings.llm_api_key is None
+
+
+def test_real_llm_mode_requires_api_key(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
+    monkeypatch.setenv("CHATBOT_LLM_MODE", "http")
+    monkeypatch.setenv("CHATBOT_LLM_BASE_URL", "https://llm.example.com")
+
+    # ล้มตั้งแต่ตอนอ่าน config (ตอนแอปเริ่ม) ไม่ใช่ตอน request แรก — ข้อ 15
+    with pytest.raises(ValidationError, match="CHATBOT_LLM_API_KEY"):
+        Settings(_env_file=None)
+
+
+def test_real_llm_mode_requires_base_url(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
+    # ลืมตั้ง URL = ค่าปริยาย .invalid ที่ต่อไม่ติด → ทุกแชตจะได้ 502 ตอนรัน ต้องล้มตั้งแต่ตอนเริ่มแทน
+    monkeypatch.setenv("CHATBOT_LLM_MODE", "http")
+    monkeypatch.setenv("CHATBOT_LLM_API_KEY", "test-key-from-env")
+
+    with pytest.raises(ValidationError, match="CHATBOT_LLM_BASE_URL"):
+        Settings(_env_file=None)
+
+
+def test_real_llm_mode_accepts_url_and_api_key_from_env(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
+    monkeypatch.setenv("CHATBOT_LLM_MODE", "http")
+    monkeypatch.setenv("CHATBOT_LLM_BASE_URL", "https://llm.example.com")
+    monkeypatch.setenv("CHATBOT_LLM_API_KEY", "test-key-from-env")
+
+    loaded = Settings(_env_file=None)
+
+    assert loaded.llm_base_url == "https://llm.example.com"
+    assert loaded.llm_api_key is not None
+    assert loaded.llm_api_key.get_secret_value() == "test-key-from-env"
+
+
+def test_llm_api_key_does_not_leak_through_repr(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
+    monkeypatch.setenv("CHATBOT_LLM_API_KEY", "topsecret-llm-key")
+
+    loaded = Settings(_env_file=None)
+
+    assert "topsecret-llm-key" not in repr(loaded)
+    assert "topsecret-llm-key" not in str(loaded)
+
+
+def test_env_example_is_a_valid_mock_config(settings: Settings) -> None:
+    # .env.example คือไฟล์ที่คนใหม่คัดลอกเป็น .env — ต้องโหลดผ่าน และได้โหมด mock ที่ไม่ต้องมีความลับ
+    loaded = Settings(_env_file=ENV_EXAMPLE)
+
+    assert loaded.llm_mode == "mock"
+    assert loaded.llm_base_url == "http://mock-llm.invalid"
+    assert loaded.llm_api_key is None
 
 
 def test_app_starts_without_database_pool(settings: Settings) -> None:

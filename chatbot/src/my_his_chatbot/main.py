@@ -10,9 +10,10 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI
 
-from my_his_chatbot import health
+from my_his_chatbot import chat, health
 from my_his_chatbot.config import Settings
 from my_his_chatbot.db import create_pool
+from my_his_chatbot.errors import register_error_handlers
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +26,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         logging.basicConfig(level=resolved.log_level.upper())
         app.state.settings = resolved
         app.state.db = None
-        async with httpx.AsyncClient(timeout=resolved.http_timeout_seconds) as http:
+        # โหมด mock: MockTransport ตอบแทน *ทุก* request ของ client ตัวนี้ (ตอนนี้มีแค่ LLM) — None = ออก network จริง
+        transport = chat.mock_llm_transport() if resolved.llm_mode == "mock" else None
+        logger.info("llm mode=%s", resolved.llm_mode)
+        async with httpx.AsyncClient(timeout=resolved.http_timeout_seconds, transport=transport) as http:
             app.state.http = http
             if resolved.database_url is None:
                 logger.info("database not configured; connection pool disabled")
@@ -47,7 +51,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
+    register_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(chat.router)
     return app
 
 

@@ -6,6 +6,13 @@ import httpx
 from fastapi import HTTPException, Request, status
 from psycopg_pool import AsyncConnectionPool
 
+from my_his_chatbot.config import Settings
+
+
+def get_settings(request: Request) -> Settings:
+    """Settings ตัวที่ create_app ได้รับ (เทสส่งตัวของมันเองได้) — ไม่อ่าน env ใหม่ต่อ request."""
+    return cast("Settings", request.app.state.settings)
+
 
 def get_http_client(request: Request) -> httpx.AsyncClient:
     """httpx client ตัวเดียวของ process — ห้ามสร้างใหม่ต่อ request (ข้อ 6)."""
