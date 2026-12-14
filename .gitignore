@@ -26,3 +26,6 @@ docs/lab-visit-example-*.jpg
 
 # MCP Server
 .mcp.json
+
+# Claude local md
+CLAUDE.local.md
