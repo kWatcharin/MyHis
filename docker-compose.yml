@@ -3,10 +3,10 @@
 #   / chatbot (Python, ไม่ publish — เรียกได้จาก backend เท่านั้น)
 # เส้นทางทราฟฟิก: อินเทอร์เน็ต → caddy (TLS) → frontend:8080 (หน้าเว็บ + security header) → /api/* → backend:8080 → db
 #
-# network 4 วง (docs/infrastructure.md ข้อ 2): caddy ต้องไม่เห็น backend, db และ chatbot
-#   edge = caddy + frontend         app = frontend + backend (ไม่ internal: backend ต้องออกเน็ตไป Cloudflare Turnstile)
-#   data = backend + db (internal: ไม่มีทางออกนอกเครื่อง และ publish พอร์ตผ่านวงนี้ไม่ได้)
-#   chat = backend + chatbot (ไม่ internal: chatbot ต้องออกเน็ตไป LLM API) — frontend/caddy มองไม่เห็น chatbot
+# network (docs/infrastructure.md ข้อ 2): วงที่ container คุยกันเป็น internal ทั้งหมด caddy ต้องไม่เห็น backend, db และ chatbot
+#   edge = caddy + frontend    app = frontend + backend    data = backend + db    chat = backend + chatbot
+# ทางออกเน็ตเป็นวงส่วนตัวของ service ที่ต้องใช้จริงเท่านั้น (วงละหนึ่ง container) — frontend และ db ไม่มีทางออกเน็ตเลย
+#   caddy_egress = caddy (ACME + พอร์ต 80/443)   backend_egress = backend (Cloudflare Turnstile)   chatbot_egress = chatbot (LLM API)
 
 # หมุนเวียน log ของ Docker ไม่ให้ดิสก์เต็ม (docs/infrastructure.md ข้อ 7)
 x-logging: &default-logging
@@ -20,9 +20,11 @@ services:
     # ปักเวอร์ชันตรง ๆ (ไม่ใช้ tag ลอย) — ให้ค่าปริยายของ timeout/limit ไม่เปลี่ยนเงียบ ๆ ตอน pull ใหม่ ขยับพร้อม frontend/Dockerfile
     image: caddy:2.11.7
     restart: unless-stopped
+    # ผูกเฉพาะ IPv4: DNS ของเว็บมีแค่ A record และกฎ firewall (ops/firewall-docker-user.sh) กันได้เฉพาะ IPv4 —
+    # พอร์ตที่ publish บน [::] วิ่งผ่าน docker-proxy ไม่ผ่าน chain DOCKER-USER จึงจะเปิดรับทุก IP
     ports:
-      - "80:80"
-      - "443:443"
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
     # ส่งเฉพาะ DOMAIN เข้า container หน้าบ้าน (ops/Caddyfile ใช้ {$DOMAIN}) — ห้ามใช้ env_file: .env ที่นี่ เพราะ .env มี
     # key เข้ารหัสข้อมูลผู้ป่วยและรหัสผ่านฐานข้อมูล ซึ่ง container ที่หันหน้าสู่อินเทอร์เน็ตไม่ควรเห็น
     # ไม่ตั้ง DOMAIN = localhost (Caddy ออกใบรับรองภายในเครื่อง — ใช้งานจริงไม่ได้ ผู้ดูแลจะเห็นทันที ไม่ใช่เงียบ)
@@ -35,6 +37,7 @@ services:
       - frontend
     networks:
       - edge
+      - caddy_egress
     logging: *default-logging
     mem_limit: 256m
     pids_limit: 256
@@ -46,10 +49,15 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    environment:
+      # backend เชื่อ X-Forwarded-For เฉพาะคำขอที่มาจาก IP นี้ = frontend บนวง app (ต้องตรงกับ ipv4_address ของ frontend ด้านล่าง
+      # — ops/check-deploy.sh ตรวจให้) คำขอจากที่อื่น เช่น chatbot ถูกนับเพดาน login ตามที่อยู่ของตัวเอง
+      TRUSTED_PROXY_CIDRS: 10.231.1.10/32
     networks:
       - app
       - data
       - chat
+      - backend_egress
     # image ไม่มี curl: เปิด TCP ไป 127.0.0.1:8080 ด้วย bash แล้วส่ง GET /health ตรวจบรรทัดสถานะ 200
     # (backend ใช้ปิดได้เองเมื่อค้างจนไม่ตอบ — restart: unless-stopped กู้เฉพาะ process ที่ตาย ไม่ใช่ที่ค้าง)
     healthcheck:
@@ -77,8 +85,10 @@ services:
     depends_on:
       - backend
     networks:
-      - edge
-      - app
+      edge:
+      # IP คงที่ เพราะ backend เชื่อ X-Forwarded-For จาก IP นี้เท่านั้น (TRUSTED_PROXY_CIDRS ด้านบน)
+      app:
+        ipv4_address: 10.231.1.10
     logging: *default-logging
     mem_limit: 256m
     pids_limit: 256
@@ -97,6 +107,7 @@ services:
       CHATBOT_HTTP_TIMEOUT_SECONDS: ${CHATBOT_HTTP_TIMEOUT_SECONDS:-30}
     networks:
       - chat
+      - chatbot_egress
     # image ไม่มี curl: ใช้ python ใน venv ยิง GET /health
     healthcheck:
       test:
@@ -137,10 +148,23 @@ services:
 
 networks:
   edge:
+    internal: true
   app:
+    internal: true
+    # subnet คงที่เพื่อให้ frontend ได้ IP เดิมทุกครั้ง; ip_range จำกัดการแจก IP อัตโนมัติไว้ครึ่งบน ไม่ให้ตัวอื่นแย่ง .10
+    # ถ้า subnet นี้ชนกับเครือข่ายของเครื่อง (ดู `ip route`) ให้เปลี่ยนพร้อมกัน 3 ที่: ตรงนี้, ipv4_address ของ frontend
+    # และ TRUSTED_PROXY_CIDRS ของ backend
+    ipam:
+      config:
+        - subnet: 10.231.1.0/24
+          ip_range: 10.231.1.128/25
   data:
     internal: true
   chat:
+    internal: true
+  caddy_egress:
+  backend_egress:
+  chatbot_egress:
 
 volumes:
   pg_data:

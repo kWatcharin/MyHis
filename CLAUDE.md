@@ -40,6 +40,7 @@ my-his/
 │  └─ ui-3d-backdrop.md        พื้นหลัง 3D (Three.js DNA helix) ของหน้าทางเข้า: ใช้ที่ไหน/ห้ามใช้, สีตามธีม, งบประสิทธิภาพ, checklist
 ├─ ops/                        Caddyfile, สคริปต์ backup/restore, patient_decrypt.py (ถอดคอลัมน์ที่เข้ารหัสนอกแอป ให้ผู้ใช้รันเอง)
 │                              check-deploy.sh (ตรวจ stack ที่รันอยู่), check-cloudflare-ips.sh (เทียบช่วง IP Cloudflare ใน Caddyfile) — อ่านอย่างเดียว
+│                              firewall-docker-user.sh + my-his-firewall.service (80/443 รับเฉพาะ Cloudflare — แก้ iptables ผู้ใช้รันเองบนเซิร์ฟเวอร์)
 ├─ chatbot/                   Python/FastAPI (src layout): src/my_his_chatbot/{main,config,deps,errors}.py + <ฟีเจอร์>/{router,service,
 │                             repository,schemas}.py, db/pool.py (psycopg async — เปิดเมื่อตั้ง CHATBOT_DATABASE_URL),
 │                             chat/ = POST /chat ตอบด้วย LLM ปลอม (llm_client.py เรียกผ่าน httpx, mock_llm.py = MockTransport
@@ -72,6 +73,7 @@ my-his/
       ├─ config.rs             อ่าน environment variable
       ├─ conn_guard.rs         ห่อ listener ของ axum::serve: cap connection พร้อมกัน + ตัด connection ที่ไม่คืบหน้า (ไม่ใช่ rate limit)
       ├─ crypto.rs             เข้ารหัสคอลัมน์ข้อมูลผู้ป่วย (AES-256-GCM) + blind index สำหรับค้นหา
+      ├─ trusted_proxy.rs      ช่วง IP ของ proxy ที่เชื่อ X-Forwarded-For (`TRUSTED_PROXY_CIDRS` — compose ตั้งเป็น IP ของ frontend)
       ├─ token.rs              สุ่ม token + SHA-256 (session cookie, ลิงก์ลงทะเบียน) ใช้ร่วมกันหลายโมดูล
       ├─ turnstile.rs          ตรวจ token Cloudflare Turnstile กับ siteverify ตอน login (HTTP ขาออกที่เดียว, reqwest)
       ├─ state.rs              AppState (pool, config)
@@ -186,7 +188,7 @@ cargo fmt
 
 # frontend (ใน frontend/)
 node_modules/.bin/tsc -b && bun run lint && bun run build
-bun test                       # unit test (tests/ — คณิตจัดขนาดเกลียว DNA ของหน้า login, ตรรกะแชต mockup)
+bun test                       # unit test (tests/ — คณิตจัดขนาดเกลียว DNA ของหน้า login, ตรรกะแชต mockup, ค่า CSP)
 
 # chatbot (ใน chatbot/) — pyrefly ต้องผ่านก่อนรันทุกครั้ง
 uv sync

@@ -6,7 +6,7 @@
 
 | Container | หน้าที่ | เปิดพอร์ตออกนอกเครื่อง |
 |---|---|---|
-| `caddy` | หน้าบ้าน: TLS อัตโนมัติ, timeout ระดับการเชื่อมต่อ, ส่งต่อไป `frontend` (`ops/Caddyfile`; ปักเวอร์ชัน `caddy:2.11.7`) | 80, 443 |
+| `caddy` | หน้าบ้าน: TLS อัตโนมัติ, timeout ระดับการเชื่อมต่อ, ส่งต่อไป `frontend` (`ops/Caddyfile`; ปักเวอร์ชัน `caddy:2.11.7`) | 80, 443 (IPv4) |
 | `frontend` | Caddy อีกตัวที่เสิร์ฟหน้าเว็บ (SPA) + security header + proxy `/api/*` ไป `backend` (`frontend/Caddyfile`) | ไม่ |
 | `backend` | Axum API (ไม่เสิร์ฟหน้าเว็บ ไม่ตั้ง security header เอง) | ไม่ |
 | `db` | PostgreSQL | ไม่ |
@@ -24,11 +24,16 @@
   — ดูหัวข้อ Cloudflare ในข้อ 6 ถ้าเข้า `frontend` ตรงโดยไม่ผ่าน `caddy`
   (dev) ไม่มี `X-Real-IP` ก็ใช้พฤติกรรมปริยายของ Caddy พอร์ต 8080 ของ `frontend` ต้องไม่ publish ออกนอกเครื่องในการใช้งานจริง
   (ใครเข้าถึงพอร์ตนั้นได้จะปลอม IP ในประวัติได้)
+- **backend เชื่อ `X-Forwarded-For` เฉพาะคำขอจาก proxy ที่ระบุ** (`TRUSTED_PROXY_CIDRS`, `backend/src/trusted_proxy.rs`): ดูจาก IP ต้นทาง
+  ของ TCP connection — ใน compose คือ `10.231.1.10/32` (`frontend`) คำขอจากที่อื่น เช่น `chatbot` ยิง `backend:8080` ตรง จะถูกเมิน header
+  แล้วใช้ IP ของตัวเอง (ปลอม IP ในประวัติไม่ได้ และหนีเพดาน login ต่อ IP ไม่ได้ — เดิมคำขอที่ไม่มี header ไม่ถูกนับเลย)
+  ไม่ตั้ง = ไม่เชื่อใคร (ทุกคนหลัง proxy ใช้เพดานถังเดียว backend เตือนใน log หนึ่งครั้ง) เขียนผิดรูปแบบ = backend ไม่ยอมเริ่ม
 - **Host:** ทุกชั้นส่ง `Host` เดิมของผู้ใช้ต่อ (ปริยายของ Caddy) — ด่าน same-origin ของ backend (`docs/auth-design.md` ข้อ 7) เทียบ `Origin` กับ `Host`
 - **ขีดจำกัดระดับการเชื่อมต่อ:** ตั้งใน `servers { timeouts { read_header 10s  read_body 30s  write 30s  idle … } max_header_size 16KB }`
   ของทั้ง `ops/Caddyfile` (idle 2 นาที) และ `frontend/Caddyfile` (idle 5 นาที — ยาวกว่าชั้นหน้าเพื่อไม่ปิด connection ที่ชั้นหน้ากำลังนำกลับมาใช้)
 - **ด่านระดับ connection ของ backend** (`backend/src/conn_guard.rs` ห่อ `Listener` ของ `axum::serve` ไม่ต้องเพิ่ม dependency):
-  connection พร้อมกันไม่เกิน **512** (เต็มแล้วไม่ accept เพิ่ม ที่เหลือรอใน backlog ของ kernel) และ connection ที่ไม่มีความคืบหน้าอ่าน/เขียน
+  connection พร้อมกันไม่เกิน **128** (`MAX_CONNECTIONS` = `max_conns_per_host 64` × `reverse_proxy` 2 ตัวใน `frontend/Caddyfile` ต้องแก้คู่กัน;
+  เต็มแล้วไม่ accept เพิ่ม ที่เหลือรอใน backlog ของ kernel) และ connection ที่ไม่มีความคืบหน้าอ่าน/เขียน
   **5 นาที**ถูกตัด (`TimedOut`) **ลำดับสำคัญ: 5 นาทีต้องมากกว่า `keepalive` ของ upstream ใน Caddy (ปริยาย 2 นาที — ไม่ตั้งทับ)**
   เพื่อให้ Caddy ปิด connection ที่ว่างก่อนเสมอ ไม่งั้น backend อาจปิดตอนที่ Caddy เพิ่งส่ง POST เข้ามา แล้ว Caddy ตอบ 502 กลางการ login
   ช่องที่เหลือ: แยก ‘ว่างระหว่าง request’ กับ ‘ค้างกลาง header’ ไม่ได้ (ต้องใช้ `header_read_timeout` ของ hyper = ต้องเพิ่ม `hyper-util` เป็น dependency ตรง —
@@ -48,19 +53,30 @@ Cache และ queue ยังไม่มีในระบบ ถ้าวั
 
 ## 2. Network
 
-แยกเป็นสี่วง (`docker-compose.yml` ประกาศ `networks:` ชัดเจน — รอบ 4 ของ security audit; ก่อนหน้านี้ทุก service อยู่ network `default` เดียว)
+แยกตามคู่ที่ต้องคุยกันจริง (`docker-compose.yml` ประกาศ `networks:` ชัดเจน) วงที่ container คุยกันเป็น `internal` ทั้งหมด (ออกนอกเครื่องไม่ได้)
+ส่วนทางออกเน็ตเป็นวงส่วนตัวของ service ที่ต้องใช้จริงเท่านั้น วงละหนึ่ง container
 
-| วง | สมาชิก | หมายเหตุ |
-|---|---|---|
-| `edge` | `caddy`, `frontend` | หน้าบ้าน |
-| `app` | `frontend`, `backend` | `frontend` proxy `/api/*` ไป `backend`; **ไม่ใช่ internal** เพราะ `backend` ต้องออกเน็ตไป Cloudflare Turnstile (siteverify) |
-| `data` | `backend`, `db` | `internal: true` — ไม่มีทางออกนอกเครื่อง และ publish พอร์ตผ่านวงนี้ไม่ได้ |
-| `chat` | `backend`, `chatbot` | **ไม่ใช่ internal** เพราะ `chatbot` ต้องออกเน็ตไป LLM API; `frontend`/`caddy` ไม่อยู่วงนี้จึงข้ามด่าน auth ของ backend ไม่ได้ |
+| วง | สมาชิก | internal | หน้าที่ |
+|---|---|---|---|
+| `edge` | `caddy`, `frontend` | ใช่ | หน้าบ้านส่งต่อให้ตัวเสิร์ฟหน้าเว็บ |
+| `app` | `frontend`, `backend` | ใช่ | `frontend` proxy `/api/*`; subnet คงที่ `10.231.1.0/24`, `frontend` = `10.231.1.10` |
+| `data` | `backend`, `db` | ใช่ | ต่อ Postgres (publish พอร์ตผ่านวงนี้ไม่ได้) |
+| `chat` | `backend`, `chatbot` | ใช่ | backend เรียก chatbot; `frontend`/`caddy` ไม่อยู่วงนี้จึงข้ามด่าน auth ของ backend ไม่ได้ |
+| `caddy_egress` | `caddy` | ไม่ | ขอ/ต่ออายุใบรับรอง (ACME) และเป็นทางที่พอร์ต 80/443 publish |
+| `backend_egress` | `backend` | ไม่ | Cloudflare Turnstile (siteverify) |
+| `chatbot_egress` | `chatbot` | ไม่ | LLM API |
 
-`caddy` ต้องไม่เห็น `db` (และไม่เห็น `backend`, `chatbot`) `frontend` ต้องไม่เห็น `chatbot` (`ops/check-deploy.sh` ข้อ 3 ตรวจให้) และ `db` ต้องไม่ publish พอร์ต 5432 ออกจากเครื่อง
-ถ้าต้องต่อฐานข้อมูลจากเครื่องส่วนตัว ให้ใช้ SSH tunnel (dev: `docker-compose.override.yml` ที่ git-ignore ต่อ `db` เข้า network `dev`
-เพิ่มเพื่อ publish `127.0.0.1:55432` — ไฟล์นี้ไม่ขึ้น production; เครื่อง dev ใหม่คัดลอกจาก `docker-compose.override.example.yml`
-(`cp docker-compose.override.example.yml docker-compose.override.yml`) ซึ่ง publish db 55432 / frontend 3000 / backend 8081 / chatbot 8082 ที่ `127.0.0.1` เท่านั้น)
+- `frontend` และ `db` **ไม่มีทางออกเน็ตเลย** (ทั้ง TCP และ DNS ภายนอก) ส่วนหน้าเว็บที่รันในเบราว์เซอร์คุมด้วย CSP (`connect-src 'self'`,
+  สคริปต์ของเว็บเองกับ Turnstile เท่านั้น — `frontend/tests/csp.test.ts` ล็อกค่าไว้ จะเพิ่มโดเมนต้องแก้เทสด้วย)
+- `caddy` ต้องไม่เห็น `db`, `backend`, `chatbot`; `frontend` ต้องไม่เห็น `chatbot`; `db` ต้องไม่ publish พอร์ต 5432 ออกจากเครื่อง
+  (`ops/check-deploy.sh` ข้อ 2–3 ตรวจให้ รวมถึงว่า `TRUSTED_PROXY_CIDRS` ตรงกับ IP ของ `frontend`)
+- **subnet `10.231.1.0/24` ชนกับเครือข่ายของเครื่อง** (ดู `ip route`): แก้พร้อมกัน 3 ที่ — `subnet`/`ip_range` ของวง `app`, `ipv4_address`
+  ของ `frontend` และ `TRUSTED_PROXY_CIDRS` ของ `backend`
+- **หลังแก้การตั้งค่า network:** `docker compose down` แล้ว `docker compose up -d` เพื่อสร้างวงใหม่ (**ห้ามใส่ `-v`** — ลบ volume ฐานข้อมูล)
+  เครื่องที่เคยรันแบบเดิมจะยังมีวงเดิมค้าง ตรวจด้วย `ops/check-deploy.sh`
+- ถ้าต้องต่อฐานข้อมูลจากเครื่องส่วนตัว ให้ใช้ SSH tunnel (dev: `docker-compose.override.yml` ที่ git-ignore ต่อ `db` และ `frontend` เข้า network
+  `dev` เพิ่ม เพราะพอร์ตที่ publish ผ่านวง `internal` ใช้ไม่ได้ — ไฟล์นี้ไม่ขึ้น production; เครื่อง dev ใหม่คัดลอกจาก
+  `docker-compose.override.example.yml` ซึ่ง publish db 15432 / frontend 3000 / backend 8081 / chatbot 8082 ที่ `127.0.0.1` เท่านั้น)
 
 `db` ได้ environment เฉพาะ `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` (ไม่ใช้ `env_file: .env`) — `.env` มีคีย์เข้ารหัสข้อมูลผู้ป่วย
 และ entrypoint ของ image postgres ลบเฉพาะตัวแปร `POSTGRES_*` ก่อนรัน server ตัวแปรอื่นจึงค้างอยู่ใน environment ของ process ที่ SQL ระดับ
@@ -101,7 +117,9 @@ backend รัน migration ตอนเริ่มทำงานโดยอ�
 ## 6. ความปลอดภัยของเครื่อง
 
 - SSH ปิดการ login ด้วยรหัสผ่าน ใช้ key เท่านั้น
-- firewall เปิดเฉพาะพอร์ต 22, 80, 443 — เมื่อใช้ Cloudflare proxy ให้เปิด **80/443 เฉพาะช่วง IP ของ Cloudflare** (ดูหัวข้อ Cloudflare ด้านล่าง)
+- firewall เปิดเฉพาะพอร์ต 22, 80, 443 — เมื่อใช้ Cloudflare proxy ให้เปิด **80/443 เฉพาะช่วง IP ของ Cloudflare**
+  **UFW ใช้กับ 80/443 ของ stack นี้ไม่ได้:** พอร์ตที่ Docker publish ไม่ผ่านกฎของ UFW ใช้ `ops/firewall-docker-user.sh` (หัวข้อถัดจาก Cloudflare)
+  UFW ยังใช้กับ SSH และบริการที่รันบนเครื่องตรง ๆ
 - เปิดการอัปเดตความปลอดภัยอัตโนมัติของระบบปฏิบัติการ
 - บังคับ HTTPS ตั้งแต่วันแรก ไม่มีโหมด http สำหรับใช้งานจริง
 - container รันด้วยผู้ใช้ที่ไม่ใช่ root (backend = `nobody`, frontend = Caddy เป็น `nobody` ฟังพอร์ต 8080)
@@ -121,13 +139,43 @@ backend รัน migration ตอนเริ่มทำงานโดยอ�
   (Pseudo IPv4 ปิดเป็นค่าปริยาย) — เพดานต่อ IP นับ IPv6 ที่ /56 จึงรองรับ (อย่าเปิด Pseudo IPv4 โหมด Overwrite เพราะจะเปลี่ยน `CF-Connecting-IP`
   เป็นค่าที่แปลงแล้ว)
 - **งานเจ้าของบนเครื่องจริง (ยังไม่ได้ทำ):**
-  1. firewall เปิดพอร์ต 80/443 เฉพาะช่วง IP ของ Cloudflare (หรือใช้ Authenticated Origin Pulls) — ไม่งั้นคนที่รู้ IP ของ origin ข้าม Cloudflare ได้
+  1. จำกัดพอร์ต 80/443 ให้รับเฉพาะ Cloudflare ด้วย `ops/firewall-docker-user.sh` (หัวข้อถัดไป) — ไม่งั้นคนที่รู้ IP ของ origin ข้าม Cloudflare ได้
   2. SSL/TLS mode = **Full (strict)**
   3. (ทางเลือก ลดผลของ request ที่ body ค้าง) Configuration Rule: request body buffering = Full — Cloudflare จะถือ request ที่ยังส่งไม่ครบแทน backend
      (ตัวเลือกนี้ยังไม่ได้ทดสอบกับระบบนี้)
   4. ล็อกอิน 1 ครั้งผ่านโดเมนจริงทั้งจากเครือข่าย IPv4 และ IPv6 (ถ้ามี) แล้วดูหน้าประวัติ login ว่า IP เป็นของผู้ใช้จริง ไม่ใช่ IP ของ Cloudflare
      หรือ container — backend เตือนใน log หนึ่งครั้งถ้าเห็นที่อยู่ที่ไม่ใช่ public (loopback/private/link-local)
   5. ตรวจว่า Caddy ขอ/ต่ออายุใบรับรองผ่าน proxy ได้ (ถ้าไม่ได้ ใช้ Cloudflare Origin CA หรือ DNS-01)
+
+### Firewall ของพอร์ตที่ publish (`ops/firewall-docker-user.sh`)
+
+Docker ส่งต่อพอร์ตที่ publish ก่อนถึงกฎของ UFW จึงต้องใส่กฎใน chain `DOCKER-USER` สคริปต์สร้าง chain `MYHIS-CF` (ช่วง IP ของ Cloudflare
+= `RETURN`, ที่เหลือ `DROP`) แล้วชี้จาก `DOCKER-USER` เฉพาะทราฟฟิกที่เข้าทาง interface อินเทอร์เน็ตและพอร์ตเดิมเป็น 80/443
+ช่วง IP อ่านจาก `trusted_proxies` ใน `ops/Caddyfile` ที่เดียว (อัปเดตช่วงแล้วต้องรัน `--apply` ซ้ำ)
+
+```bash
+sh ops/firewall-docker-user.sh                 # ดูคำสั่งที่จะรัน ไม่แก้อะไร
+sudo sh ops/firewall-docker-user.sh --apply    # ใช้จริง
+sudo sh ops/firewall-docker-user.sh --remove   # ถอนคืน (กลับมารับจากทุก IP)
+```
+
+- กฎหายเมื่อรีบูต: ติดตั้ง `ops/my-his-firewall.service` (วิธีอยู่หัวไฟล์ แก้ path ให้ตรง) ช่วงสั้น ๆ ระหว่าง Docker ขึ้นกับ unit นี้ทำงาน
+  พอร์ตยังรับจากทุก IP ถ้า unit ล้มจะเปิดค้าง — `sudo sh ops/check-deploy.sh` ตรวจให้
+- ไม่แตะ SSH (อยู่ chain `INPUT`) และไม่แตะทราฟฟิกขาออกของ container; ถ้ามี interface อื่นที่คนนอกเข้าถึงได้ (เช่น VPN) กฎไม่ครอบ
+- ครอบเฉพาะ IPv4 `caddy` จึง publish เฉพาะ `0.0.0.0` (พอร์ตบน `[::]` วิ่งผ่าน `docker-proxy` ไม่ผ่าน `DOCKER-USER`)
+  **ถ้าวันหนึ่งเพิ่ม AAAA record ชี้มาที่เครื่อง** ต้องแก้ทั้ง compose และสคริปต์ก่อน (Cloudflare ต่อกลับต้นทางด้วย A record ได้อยู่แล้ว
+  ผู้ใช้ IPv6 จึงไม่ต้องมี)
+- ใบรับรอง: การตรวจ HTTP-01 ที่ผ่าน Cloudflare proxy มาจาก IP ของ Cloudflare จึงยังผ่าน ถ้าปิด proxy (เมฆเทา) การออก/ต่ออายุจะล้ม
+- หลังใช้กฎ: จากเครื่องนอก Cloudflare ต่อ IP ของเซิร์ฟเวอร์ตรง ๆ ต้องไม่ได้ และเปิดผ่านโดเมนต้องได้
+- ทดสอบแล้วใน container จำลอง (network namespace) ว่ากรองถูกและไม่กระทบขาออก **ยังไม่เคยรันบน Ubuntu จริง**
+
+### ข้อจำกัดของ network ที่รู้อยู่แล้ว
+
+- ไม่จำกัดปลายทางขาออก: `caddy`/`backend`/`chatbot` ต่อไปที่ไหนก็ได้ (จะจำกัดต้องมี proxy ขาออก = container เพิ่ม และ IP ปลายทางหลัง
+  Cloudflare เปลี่ยนบ่อย)
+- `backend` เป็นศูนย์กลาง (อยู่ทุกวงภายใน ถือ key เข้ารหัส และต่อ DB ด้วย superuser — แยกบัญชี DB อยู่ใน checklist ด้านล่าง) ถ้าถูกเจาะ
+  การแยกวงช่วยได้น้อย
+- การแยกวงและ port publish ทดลองบน Docker Desktop — บนเซิร์ฟเวอร์จริงต้องยืนยันว่า 80/443 ตอบและ `check-deploy.sh` ไม่มี FAIL
 
 ### Security header (ตั้งไว้แล้วใน `frontend/Caddyfile`)
 
@@ -185,8 +233,9 @@ transaction READ ONLY จึงรันด้วย **role แยก `my_his_sq
 - **รันสคริปต์ตรวจ (อ่านอย่างเดียว ไม่แก้อะไร ไม่พิมพ์ค่าใน `.env`)** — ตรวจได้เฉพาะสิ่งที่เห็นจากเครื่อง ไม่แทนขั้นตอนมือด้านล่าง:
   - `sh ops/check-cloudflare-ips.sh` — เทียบรายการหลัง `trusted_proxies static` ใน `ops/Caddyfile` กับ `cloudflare.com/ips-v4`/`ips-v6`
     (`OK` ตรงกัน / `FAIL` แสดงรายการที่ต้องเพิ่ม-เอาออก / `SKIP` ดึงไม่ได้) รันก่อน deploy และปีละครั้ง
-  - `sh ops/check-deploy.sh [ชื่อ compose project]` — หลัง `docker compose up -d`: `db`/`backend` healthy, publish เฉพาะ caddy 80/443,
-    caddy ไม่อยู่ network เดียวกับ backend/db, `db`/`caddy`/`frontend` ไม่เห็นตัวแปรลับ (ดูเฉพาะชื่อ), mem/pids limit ครบ, log ของ backend ไม่มี
+  - `sh ops/check-deploy.sh [ชื่อ compose project]` — หลัง `docker compose up -d` (ใช้ `sudo` เพื่อให้ตรวจ firewall ได้): `db`/`backend` healthy,
+    publish เฉพาะ caddy 80/443 บน IPv4, caddy ไม่อยู่ network เดียวกับ backend/db, frontend/db ไม่มีทางออกเน็ต, `TRUSTED_PROXY_CIDRS`
+    ตรงกับ frontend, กฎใน `DOCKER-USER`, CSP ตรงกับ `frontend/Caddyfile`, `db`/`caddy`/`frontend` ไม่เห็นตัวแปรลับ (ดูเฉพาะชื่อ), mem/pids limit ครบ, log ของ backend ไม่มี
     ‘non-public client address’ (FAIL) / Turnstile test key (WARN), และถ้าตั้ง `DOMAIN` จริง: AAAA, `cf-ray`, `Cache-Control: no-store` ของ
     `/api/auth/login-config`, CSP — บน dev จะ SKIP caddy และ WARN พอร์ต loopback ตาม override (ไม่ใช่ความผิด) ท้ายผลพิมพ์ขั้นตอนมือที่เหลือ
 - **แยกบัญชี DB ของแอปที่ไม่ใช่ superuser** — ตอนนี้ backend ต่อด้วย `POSTGRES_USER` ซึ่งเป็น superuser ของ image

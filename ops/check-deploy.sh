@@ -88,7 +88,15 @@ for svc in caddy frontend backend db chatbot; do
     host=${addr%:*}
     hport=${addr##*:}
     case "$svc:$hport" in
-      caddy:80 | caddy:443) ;;
+      caddy:80 | caddy:443)
+        case "$host" in
+          0.0.0.0 | 127.0.0.1) ;;
+          *)
+            flagged=1
+            fail "caddy publish $addr — ต้องผูกเฉพาะ IPv4 (0.0.0.0): ทาง IPv6 ไม่ผ่านกฎ firewall ใน DOCKER-USER"
+            ;;
+        esac
+        ;;
       *)
         flagged=1
         case "$host" in
@@ -101,7 +109,7 @@ for svc in caddy frontend backend db chatbot; do
   if [ "$flagged" -eq 0 ]; then ok "$svc publish เฉพาะ 80/443"; fi
 done
 
-section "3. network (caddy ต้องไม่เห็น backend, db, chatbot — frontend ต้องไม่เห็น chatbot)"
+section "3. network (ใครเห็นใคร, ใครออกเน็ตได้, backend เชื่อใคร)"
 if [ -z "$caddy" ]; then
   skip "ไม่มี caddy จึงไม่มีเส้นทางจากอินเทอร์เน็ต"
 else
@@ -124,15 +132,48 @@ if [ -n "$frontend" ] && [ -n "$chatbot" ]; then
   done
   if [ -z "$shared" ]; then ok "frontend ไม่อยู่ network เดียวกับ chatbot"; else fail "frontend อยู่ network เดียวกับ chatbot:$shared"; fi
 fi
-if [ -n "$db" ]; then
-  for n in $(nets_of "$db"); do
+# วงที่ container คุยกันต้อง internal ทั้งหมด ทางออกเน็ตมีได้เฉพาะวง *_egress (วงละหนึ่ง container) ของ caddy/backend/chatbot
+# วง *_dev มาจาก docker-compose.override.yml ของเครื่อง dev เท่านั้น
+egress_nets=""
+for svc in caddy frontend backend db chatbot; do
+  id=$(cid "$svc")
+  [ -n "$id" ] || continue
+  outbound=""
+  for n in $(nets_of "$id"); do
     internal=$(docker network inspect -f '{{.Internal}}' "$n" 2>/dev/null || echo unknown)
-    if [ "$internal" = true ]; then
-      ok "db อยู่ network $n (internal: ไม่มีทางออกเน็ต)"
-    else
-      warn "db อยู่ network $n ที่ไม่ internal (ถูกต้องเฉพาะ dev ที่ override เพิ่มให้; บนเครื่องจริง db ควรอยู่ data วงเดียว)"
-    fi
+    [ "$internal" = true ] && continue
+    outbound="$outbound $n"
+    case "$n" in
+      *_dev) warn "$svc อยู่วง $n ที่ออกเน็ตได้ (ถูกต้องเฉพาะ dev ที่ override เพิ่มให้; บนเครื่องจริงต้องไม่มี)" ;;
+      *_egress)
+        case "$svc" in
+          frontend | db) fail "$svc อยู่วงทางออกเน็ต $n (ต้องไม่มีทางออกเน็ต)" ;;
+          *) egress_nets="$egress_nets $n" ;;
+        esac
+        ;;
+      *) fail "$svc อยู่วง $n ซึ่งต้องเป็น internal (สร้างวงใหม่: docker compose down แล้ว up -d — ห้ามใส่ -v)" ;;
+    esac
   done
+  case "$svc" in
+    frontend | db) [ -n "$outbound" ] || ok "$svc ไม่มีทางออกเน็ต (ทุกวง internal)" ;;
+  esac
+done
+for n in $egress_nets; do
+  members=$(docker network inspect -f '{{range .Containers}}{{println .Name}}{{end}}' "$n" | grep -c . || true)
+  if [ "$members" = 1 ]; then ok "วง $n มี container เดียว"; else fail "วง $n มี $members container (ต้องมีหนึ่ง)"; fi
+done
+# backend เชื่อ X-Forwarded-For เฉพาะ frontend: ค่าใน TRUSTED_PROXY_CIDRS (ไม่ใช่ความลับ) ต้องเป็น IP ของ frontend บนวง app
+if [ -n "$frontend" ] && [ -n "$backend" ]; then
+  front_ip=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{println $k $v.IPAddress}}{{end}}' "$frontend" |
+    sed -n 's/^[^ ]*_app //p' | head -n 1)
+  trusted=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$backend" | sed -n 's/^TRUSTED_PROXY_CIDRS=//p' | head -n 1)
+  if [ -z "$front_ip" ]; then
+    fail "frontend ไม่อยู่บนวง app"
+  elif [ "$trusted" = "$front_ip/32" ]; then
+    ok "backend เชื่อ X-Forwarded-For จาก frontend เท่านั้น ($trusted)"
+  else
+    fail "TRUSTED_PROXY_CIDRS ของ backend ต้องเป็น $front_ip/32 (IP ของ frontend บนวง app) แต่เป็น '${trusted:-ไม่ได้ตั้ง}'"
+  fi
 fi
 
 section "4. ตัวแปร environment (ดูเฉพาะชื่อ)"
@@ -219,10 +260,18 @@ case "$domain" in
         else
           fail "/api/auth/login-config ไม่มี Cache-Control: no-store (Cloudflare อาจ cache คำตอบ)"
         fi
-        if printf '%s\n' "$headers" | grep -q '^content-security-policy:'; then
-          ok "มี Content-Security-Policy"
-        else
+        # header ถูกแปลงเป็นตัวพิมพ์เล็กแล้ว จึงแปลงค่าจาก frontend/Caddyfile แบบเดียวกันก่อนเทียบทั้งบรรทัด
+        expected=$(sed -n 's/^[[:space:]]*Content-Security-Policy[[:space:]]*"\(.*\)".*/\1/p' "$here/frontend/Caddyfile" |
+          head -n 1 | tr 'A-Z' 'a-z')
+        actual=$(printf '%s\n' "$headers" | sed -n 's/^content-security-policy:[[:space:]]*//p' | head -n 1)
+        if [ -z "$actual" ]; then
           fail "ไม่มี Content-Security-Policy"
+        elif [ -z "$expected" ]; then
+          warn "อ่านค่า CSP จาก frontend/Caddyfile ไม่ได้ จึงเทียบไม่ได้"
+        elif [ "$actual" = "$expected" ]; then
+          ok "Content-Security-Policy ตรงกับ frontend/Caddyfile"
+        else
+          fail "Content-Security-Policy ที่ได้ไม่ตรงกับ frontend/Caddyfile (image เก่า หรือมีตัวกลางแก้ header)"
         fi
       fi
     else
@@ -231,12 +280,36 @@ case "$domain" in
     ;;
 esac
 
+section "8. firewall ของพอร์ตที่ publish (DOCKER-USER)"
+if [ -z "$caddy" ] || [ -z "$domain" ] || [ "$domain" = localhost ]; then
+  skip "ไม่ใช่การรันจริง (ไม่มี caddy หรือ DOMAIN) — ข้าม"
+elif ! command -v iptables >/dev/null 2>&1; then
+  skip "ไม่มีคำสั่ง iptables บนเครื่องนี้"
+elif ! rules=$(iptables -S DOCKER-USER 2>/dev/null); then
+  skip "อ่านกฎ iptables ไม่ได้ — รันสคริปต์นี้ด้วย sudo"
+else
+  for port in 80 443; do
+    if printf '%s\n' "$rules" | grep -q -- "--ctorigdstport $port .*-j MYHIS-CF\$"; then
+      ok "พอร์ต $port รับเฉพาะ Cloudflare"
+    else
+      fail "พอร์ต $port ยังรับจากทุก IP — sudo sh ops/firewall-docker-user.sh --apply"
+    fi
+  done
+  if iptables -S MYHIS-CF 2>/dev/null | tail -n 1 | grep -q -- '-A MYHIS-CF -j DROP'; then
+    ok "chain MYHIS-CF จบด้วย DROP"
+  else
+    fail "chain MYHIS-CF ไม่มีหรือไม่จบด้วย DROP — sudo sh ops/firewall-docker-user.sh --apply"
+  fi
+fi
+
 section "สรุป"
 printf 'FAIL %s, WARN %s\n' "$fails" "$warns"
 cat <<'MANUAL'
 
 ขั้นตอนมือที่สคริปต์ทำแทนไม่ได้ (docs/security-audit.md ข้อ 5):
-  [ ] firewall ของเครื่อง: เปิดพอร์ต 80/443 เฉพาะช่วง IP ของ Cloudflare (ops/check-cloudflare-ips.sh เทียบรายการให้)
+  [ ] firewall ของพอร์ตที่ publish: sudo sh ops/firewall-docker-user.sh (ดูก่อน) แล้ว --apply และติดตั้ง ops/my-his-firewall.service
+      (UFW ใช้กับพอร์ตที่ Docker publish ไม่ได้; ops/check-cloudflare-ips.sh เทียบรายการ IP ให้)
+  [ ] จากเครื่องนอก Cloudflare: ต่อ IP ของเซิร์ฟเวอร์ตรง ๆ พอร์ต 80/443 ต้องไม่ได้ ส่วนผ่านโดเมนต้องเปิดได้
   [ ] Cloudflare: SSL/TLS = Full (strict), DNS เป็น A record สถานะส้ม
   [ ] ใส่ Turnstile key จริงใน .env (ไม่ใช่ key ทดสอบ)
   [ ] ล็อกอินจริงจากเครือข่ายที่เป็น IPv4 และจาก IPv6 แล้วดูหน้า ‘ประวัติการเข้าออก’ ว่า IP ตรงกับ IP จริงของเครื่องที่ใช้

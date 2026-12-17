@@ -1,6 +1,7 @@
 //! เพดาน login ที่ไม่สำเร็จต่อ IP (docs/auth-design.md ข้อ 9.2): ชนเพดาน → 429 `too many attempts` ก่อนเรียก Turnstile/argon2,
 //! นับตาม IP อย่างเดียว (ชื่อมี/ไม่มีได้ผลเหมือนกัน), login สำเร็จและ 503 คืนโควตา, คำขอพร้อมกันผ่านได้ไม่เกินเพดาน
-//! IP ของผู้ใช้อ่านจาก X-Forwarded-For ค่าขวาสุด (เหมือนที่ Caddy เติมให้) — ไม่มี header = ไม่จำกัด
+//! IP ของผู้ใช้อ่านจาก X-Forwarded-For ค่าขวาสุด (เหมือนที่ Caddy เติมให้) เฉพาะคำขอจาก proxy ที่เชื่อถือ — จาก proxy แต่ไม่มี
+//! header = ไม่จำกัด; จากต้นทางอื่น header ถูกเมินและนับตามที่อยู่ของต้นทางเอง (docs/auth-design.md ข้อ 9.2)
 
 mod common;
 
@@ -9,8 +10,8 @@ use axum::routing::post;
 use axum::{Json, Router};
 use chrono::Duration;
 use common::{
-    insert_user_with_password, send_with_headers, test_app_with_login_ip_budget,
-    test_app_with_turnstile_and_login_ip_budget, TestResponse,
+    insert_user_with_password, send_with_headers, test_app_from_untrusted_peer,
+    test_app_with_login_ip_budget, test_app_with_turnstile_and_login_ip_budget, TestResponse,
 };
 use my_his_backend::auth::IpBudget;
 use serde_json::{json, Value};
@@ -20,6 +21,8 @@ const PASSWORD: &str = "nurse-test-password-1";
 const WRONG: &str = "not-the-password-123";
 const IP_A: &str = "203.0.113.9";
 const IP_B: &str = "203.0.113.10";
+/// container อื่นบนวงของ backend (เช่น chatbot) — ไม่อยู่ใน TRUSTED_PROXY_CIDRS
+const UNTRUSTED_PEER: &str = "172.28.0.3";
 
 fn budget(max: u32) -> IpBudget {
     IpBudget::new(max, Duration::minutes(10), 100)
@@ -281,4 +284,55 @@ async fn rejected_captchas_count_but_an_unreachable_siteverify_does_not(pool: Pg
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(response.body["error"], "captcha unavailable");
     }
+}
+
+#[sqlx::test]
+async fn an_untrusted_peer_cannot_escape_the_limit_by_forging_or_omitting_the_address(
+    pool: PgPool,
+) {
+    let app = test_app_from_untrusted_peer(pool.clone(), UNTRUSTED_PEER, budget(3)).await;
+    insert_user_with_password(&pool, "nurse.one", PASSWORD, "nurse").await;
+
+    // หมุนที่อยู่ปลอมทุกครั้ง — ทุกคำขอยังนับเป็นของ peer เดียว
+    for i in 0..3 {
+        let forged = format!("203.0.113.{i}");
+        let response = attempt(&app, Some(&forged), &format!("ghost.{i}"), WRONG).await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    }
+    let forged = attempt(&app, Some("203.0.113.200"), "nurse.one", PASSWORD).await;
+    assert_eq!((forged.status, forged.body), blocked());
+    // ไม่ส่ง X-Forwarded-For เลยก็ไม่หลุดเพดาน
+    let bare = attempt(&app, None, "nurse.one", PASSWORD).await;
+    assert_eq!((bare.status, bare.body), blocked());
+    assert_eq!(session_count(&pool).await, 0);
+}
+
+#[sqlx::test]
+async fn the_history_records_the_untrusted_peer_not_the_forged_address(pool: PgPool) {
+    let app = test_app_from_untrusted_peer(pool.clone(), UNTRUSTED_PEER, budget(10)).await;
+    insert_user_with_password(&pool, "nurse.one", PASSWORD, "nurse").await;
+
+    let login = attempt(&app, Some(IP_A), "nurse.one", PASSWORD).await;
+    assert_eq!(login.status, StatusCode::OK);
+    let cookie = login.set_cookie.expect("session cookie");
+    let logout = send_with_headers(
+        &app,
+        Method::POST,
+        "/api/auth/logout",
+        Some(&cookie),
+        None,
+        &[("x-forwarded-for", IP_A)],
+    )
+    .await;
+    assert!(logout.status.is_success(), "{:?}", logout.status);
+
+    let recorded: Vec<Option<String>> = sqlx::query_scalar(
+        "select host(ip) from audit_log
+         where action in ('login_succeeded', 'logout') order by id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let peer = Some(UNTRUSTED_PEER.to_string());
+    assert_eq!(recorded, [peer.clone(), peer]);
 }

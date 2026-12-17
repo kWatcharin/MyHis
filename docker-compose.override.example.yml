@@ -4,7 +4,8 @@
 # (ขัดกับ docs/infrastructure.md ข้อ 2) ops/check-deploy.sh เตือน WARN เมื่อเจอพอร์ตที่ publish ที่ loopback
 #
 # ทุกพอร์ตผูก 127.0.0.1 เท่านั้น (ไม่ใช่ 0.0.0.0) ปรับเลขพอร์ตฝั่ง host ให้ไม่ชนกับสิ่งที่รันอยู่บนเครื่องคุณ:
-#   db       55432 → tool บน host เช่น sqlx-cli, psql, GUI client (5432 มักถูก Postgres อื่นจับอยู่)
+#   db       15432 → tool บน host เช่น sqlx-cli, psql, GUI client (5432 มักถูก Postgres อื่นจับอยู่; อย่าใช้เลข ≥ 49152
+#                    เช่น 55432 เดิม — Windows/Hyper-V สุ่มจองช่วงนั้นหลังรีบูตแล้ว Docker bind ไม่ได้)
 #   frontend 3000  → เปิดหน้าเว็บตรง ๆ ในเบราว์เซอร์ระหว่างไม่รัน caddy หน้าบ้าน (80/443 ชนกับ XAMPP/IIS ได้)
 #   backend  8081  → ให้ `bun run dev` (Vite ที่ 5173) proxy /api มาหา backend จริง (ดู frontend/vite.config.ts)
 #   chatbot  8082  → ยิงทดสอบ chatbot ใน container ตรง ๆ (เลขเดียวกับ dev server นอก Docker: chatbot/scripts/dev.py
@@ -19,9 +20,13 @@ services:
       - data
       - dev
     ports:
-      - "127.0.0.1:55432:5432"
+      - "127.0.0.1:15432:5432"
 
   frontend:
+    # วง edge/app เป็น internal ทั้งคู่ พอร์ตที่ publish ผ่านวง internal ใช้ไม่ได้ — ต่อวง dev เพิ่ม (เหมือน db) Compose รวมกับ
+    # วงเดิมให้ IP คงที่บนวง app ยังอยู่ แต่เครื่อง dev เท่านั้นที่ frontend ออกเน็ตได้
+    networks:
+      - dev
     ports:
       - "127.0.0.1:3000:8080"
 

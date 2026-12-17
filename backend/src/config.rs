@@ -8,6 +8,7 @@ use chrono::Duration;
 use thiserror::Error;
 
 use crate::crypto::Crypto;
+use crate::trusted_proxy::TrustedProxies;
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -33,6 +34,8 @@ pub struct Config {
     /// รหัสของ role ฐานข้อมูลแยกของหน้า SQL (`SQL_CONSOLE_DB_PASSWORD`) — None = ปิดหน้า SQL
     /// role/host/ฐานข้อมูลมาจาก sql_console::READER_ROLE + DATABASE_URL (ดู sql_console/setup.rs)
     pub sql_console_db_password: Option<String>,
+    /// proxy ที่เชื่อ `X-Forwarded-For` ได้ (`TRUSTED_PROXY_CIDRS`) — ไม่ตั้ง = ไม่เชื่อใคร (trusted_proxy.rs)
+    pub trusted_proxies: TrustedProxies,
 }
 
 /// รหัสของ role หน้า SQL ต้องยาวอย่างน้อยเท่านี้ (เช่น `openssl rand -hex 24`) — role นี้ login ได้จาก network ของ compose
@@ -73,6 +76,7 @@ impl std::fmt::Debug for Config {
                 "sql_console_db_password",
                 &self.sql_console_db_password.as_ref().map(|_| "[redacted]"),
             )
+            .field("trusted_proxies", &self.trusted_proxies)
             .finish()
     }
 }
@@ -127,6 +131,8 @@ impl Config {
 
         let sql_console_db_password = sql_console_password(optional("SQL_CONSOLE_DB_PASSWORD"))?;
 
+        let trusted_proxies = trusted_proxies(optional("TRUSTED_PROXY_CIDRS"))?;
+
         Ok(Config {
             database_url,
             bind_addr,
@@ -137,8 +143,20 @@ impl Config {
             crypto,
             turnstile,
             sql_console_db_password,
+            trusted_proxies,
         })
     }
+}
+
+/// ไม่ตั้ง = ไม่เชื่อใคร, เขียนผิดรูปแบบ = ล้มตอนเริ่ม (ไม่งั้นผู้ใช้ทุกคนถูกนับเป็น IP ของ proxy โดยไม่มีใครรู้)
+fn trusted_proxies(value: Option<String>) -> Result<TrustedProxies, ConfigError> {
+    let Some(value) = value else {
+        return Ok(TrustedProxies::default());
+    };
+    value.parse().map_err(|_| ConfigError::Invalid {
+        name: "TRUSTED_PROXY_CIDRS",
+        value,
+    })
 }
 
 /// ไม่ตั้ง = ปิดหน้า SQL, สั้นเกิน = ล้มตอนเริ่ม (ไม่แนบค่าลงใน error)
@@ -201,6 +219,7 @@ mod tests {
                 hostname: None,
             }),
             sql_console_db_password: Some("sql-console-secret-012".to_string()),
+            trusted_proxies: TrustedProxies::default(),
         };
         let printed = format!("{config:?}");
         assert!(!printed.contains("db-secret-123"), "{printed}");
@@ -221,6 +240,21 @@ mod tests {
         assert!(matches!(
             sql_console_password(Some("short".to_string())),
             Err(ConfigError::InvalidSecret("SQL_CONSOLE_DB_PASSWORD"))
+        ));
+    }
+
+    #[test]
+    fn trusted_proxy_cidrs_are_optional_but_must_be_well_formed() {
+        let proxy = "10.231.1.10".parse().unwrap();
+        assert!(!trusted_proxies(None).unwrap().contains(proxy));
+        let set = trusted_proxies(Some("10.231.1.10/32".to_string())).unwrap();
+        assert!(set.contains(proxy));
+        assert!(matches!(
+            trusted_proxies(Some("10.231.1.10".to_string())),
+            Err(ConfigError::Invalid {
+                name: "TRUSTED_PROXY_CIDRS",
+                ..
+            })
         ));
     }
 

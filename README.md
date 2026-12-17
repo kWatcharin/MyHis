@@ -36,8 +36,8 @@
                                                                                               └→ chatbot (เรียกจาก backend เท่านั้น)
 ```
 
-มี 5 container — publish พอร์ตเฉพาะ `caddy` ส่วน `backend`, `frontend`, `db`, `chatbot` อยู่ใน network ภายใน
-(`db` อยู่วง `internal` ออกนอกเครื่องไม่ได้; `chatbot` อยู่วง `chat` ที่มีแค่ `backend`) รายละเอียดใน [`docs/infrastructure.md`](docs/infrastructure.md)
+มี 5 container — publish พอร์ตเฉพาะ `caddy` วงที่ container คุยกันเป็น `internal` ทั้งหมด ออกเน็ตได้เฉพาะ `caddy`, `backend`, `chatbot`
+ผ่านวงของตัวเอง (`frontend` และ `db` ออกเน็ตไม่ได้; `chatbot` เรียกได้จาก `backend` เท่านั้น) รายละเอียดใน [`docs/infrastructure.md`](docs/infrastructure.md)
 
 ## โครงสร้าง
 
@@ -45,7 +45,7 @@
 backend/     Rust (Axum) — แบ่งโมดูลตามฟีเจอร์ใน src/, migration ใน migrations/, เทส API ใน tests/
 frontend/    React — src/features/<ฟีเจอร์>/ หนึ่งฟีเจอร์ต่อหนึ่งโฟลเดอร์
 chatbot/     Python (FastAPI) — src/my_his_chatbot/<ฟีเจอร์>/, เทสใน tests/ (ดู chatbot/README.md)
-ops/         Caddyfile หน้าบ้าน, สคริปต์ตรวจ deploy, เครื่องมือถอดรหัสข้อมูลผู้ป่วยนอกแอป, seed สัญชาติ
+ops/         Caddyfile หน้าบ้าน, สคริปต์ตรวจ deploy และ firewall, เครื่องมือถอดรหัสข้อมูลผู้ป่วยนอกแอป, seed สัญชาติ
 docs/        เอกสารออกแบบ (ดูด้านล่าง)
 ```
 
@@ -72,7 +72,7 @@ docs/        เอกสารออกแบบ (ดูด้านล่า�
 
    | พอร์ตบน host | ไปที่ |
    |---|---|
-   | `55432` | PostgreSQL (สำหรับ `psql`, `sqlx-cli`, GUI client) |
+   | `15432` | PostgreSQL (สำหรับ `psql`, `sqlx-cli`, GUI client) |
    | `8081` | backend |
    | `3000` | frontend ที่ build แล้ว |
    | `8082` | chatbot (container — หรือ dev server นอก Docker ที่พอร์ตเดียวกัน) |
@@ -123,11 +123,13 @@ migration ใหม่: `cargo sqlx migrate add <ชื่อ>` — ตารา
 ```bash
 git pull
 docker compose up -d --build
-sh ops/check-deploy.sh            # ตรวจ stack ที่รันอยู่เทียบกับที่ออกแบบไว้ (อ่านอย่างเดียว)
+sudo sh ops/firewall-docker-user.sh --apply   # 80/443 รับเฉพาะ Cloudflare (ดูก่อนโดยไม่ใส่ --apply)
+sudo sh ops/check-deploy.sh       # ตรวจ stack ที่รันอยู่เทียบกับที่ออกแบบไว้ (อ่านอย่างเดียว)
 sh ops/check-cloudflare-ips.sh    # เทียบช่วง IP Cloudflare ใน Caddyfile กับของจริง
 ```
 
 - ตั้ง `DOMAIN` ใน `.env` และใช้ Turnstile key จริง
+- แก้การตั้งค่า network ใน compose แล้วให้ `docker compose down` ก่อน `up -d` (**ห้ามใส่ `-v`** — ลบ volume ฐานข้อมูล)
 - **ทำ backup ก่อน deploy ที่มี migration ทุกครั้ง**
 - **สำรอง `DATA_ENCRYPTION_KEY` และ `BLIND_INDEX_KEY` แยกจาก DB dump** — key หายเท่ากับข้อมูลผู้ป่วยที่เข้ารหัสไว้อ่านไม่ได้ตลอดกาล
 - รายการที่ต้องทำบนเครื่องจริงและ Cloudflare (firewall, SSH, ยืนยัน IP จริง) อยู่ใน

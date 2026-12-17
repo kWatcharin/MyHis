@@ -1,0 +1,20 @@
+# กฎของ ops/firewall-docker-user.sh หายเมื่อรีบูต — unit นี้ใส่กลับหลัง Docker ขึ้น (docs/infrastructure.md หัวข้อ Cloudflare)
+#
+# ติดตั้งบนเซิร์ฟเวอร์ (แก้ path ใน ExecStart ให้ตรงกับที่วาง repo ก่อน):
+#   sudo cp ops/my-his-firewall.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now my-his-firewall
+#   systemctl status my-his-firewall      # ต้องขึ้น active; ถ้า failed = พอร์ต 80/443 ยังรับจากทุก IP
+[Unit]
+Description=my-his: published ports 80/443 accept Cloudflare only
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /opt/my-his/ops/firewall-docker-user.sh --apply
+
+[Install]
+WantedBy=multi-user.target

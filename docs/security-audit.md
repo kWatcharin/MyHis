@@ -85,9 +85,11 @@
 
 งานฝั่งเจ้าของตอนติดตั้ง:
 1. **Turnstile key จริง** (+ `TURNSTILE_HOSTNAME`) และทดสอบกับโดเมน/TLS จริง (checklist ใน `docs/infrastructure.md`)
-2. **ห้ามเปิดพอร์ต backend/frontend ออกนอก network ภายใน** — เพดานต่อ IP เชื่อ `X-Forwarded-For` ค่าขวาสุดที่ Caddy เติม
+2. **ห้ามเปิดพอร์ต backend/frontend ออกนอก network ภายใน** — เพดานต่อ IP เชื่อ `X-Forwarded-For` ค่าขวาสุดที่ Caddy เติม (ตั้งแต่ 2026-12-17
+   backend เชื่อเฉพาะคำขอจาก `frontend` แต่ใครเข้าถึงพอร์ตของ `frontend` ได้ยังปลอมได้)
 3. **Cloudflare (proxy ส้ม) + IP จริง** (audit รอบสอง N1/N2 — แก้ใน `ops/Caddyfile` แล้ว ยังต้องยืนยันบนเครื่องจริง):
-   - firewall เปิด 80/443 เฉพาะช่วง IP ของ Cloudflare (หรือ Authenticated Origin Pulls), SSL/TLS = Full (strict)
+   - `sudo sh ops/firewall-docker-user.sh --apply` + ติดตั้ง `ops/my-his-firewall.service` ให้ 80/443 รับเฉพาะ Cloudflare
+     (UFW ใช้กับพอร์ตที่ Docker publish ไม่ได้), SSL/TLS = Full (strict)
    - ล็อกอิน 1 ครั้งผ่านโดเมนจริงทั้ง IPv4 และ IPv6 แล้วดูหน้าประวัติ login ว่าได้ IP ของ client จริง ไม่ใช่ IP ของ Cloudflare/container
      (backend เตือนใน log หนึ่งครั้งถ้าเห็นที่อยู่ที่ไม่ใช่ public) — รายละเอียดในหัวข้อ Cloudflare ของ `docs/infrastructure.md`
    - ตรวจรายการช่วง IP ของ Cloudflare ใน `ops/Caddyfile` ปีละครั้ง (ดึงเมื่อ 2026-10-23 จาก `cloudflare.com/ips-v4`, `/ips-v6`) —
@@ -110,9 +112,9 @@
   (เจ้าของอนุมัติ 2026-10-21; เป็นข้อยกเว้นครั้งเดียวของกฎ ‘audit_log เขียนอย่างเดียว’) เทสถาวร `tests/audit_cleanup_migration.rs` รัน migration นี้กับแถวรูปแบบเก่า (ชื่อดิบ, SHA-256) แล้วยืนยันว่าแตะเฉพาะ `login_failed` ที่ไม่มีผู้กระทำ และรันซ้ำได้ผลเท่าเดิม
   (หมายเหตุ: คอมเมนต์หัวไฟล์ `…100100` ยังเขียนว่าการล้าง ‘รอเจ้าของอนุมัติ’ — ล้าสมัยแล้วเพราะทำใน `…100300` แต่ไม่แก้ไฟล์เพราะ sqlx เทียบ checksum ของไฟล์ที่ apply ไปแล้ว)
 - `.sqlx/` สร้างใหม่แล้ว (174 ไฟล์) และ build แบบ offline ผ่าน
-- **`docker compose up -d` ต้องสร้าง container ใหม่** (ไม่ใช่แค่ restart): `restart: unless-stopped`, network 3 วง (`edge`/`app`/`data`), `db` ได้ environment
+- **`docker compose up -d` ต้องสร้าง container ใหม่** (ไม่ใช่แค่ restart): `restart: unless-stopped`, network ชุดใหม่ (infrastructure.md ข้อ 2 — เครื่องที่เคยรันต้อง `docker compose down` ก่อน ห้ามใส่ `-v`), `db` ได้ environment
   เฉพาะ 3 ตัว, limit/healthcheck/log rotation ใหม่ล้วนมีผลตอนสร้างใหม่ — network ใหม่ทำให้ network `my-his_default` เดิมไม่ถูกใช้แล้ว
-  (dev: `docker-compose.override.yml` ที่ไม่ขึ้น git ต่อ `db` เข้า network `dev` เพิ่มเพื่อ publish `127.0.0.1:55432`; เช็ก backend ใน container ใช้ `--network my-his_dev`)
+  (dev: `docker-compose.override.yml` ที่ไม่ขึ้น git ต่อ `db` เข้า network `dev` เพิ่มเพื่อ publish `127.0.0.1:15432`; เช็ก backend ใน container ใช้ `--network my-his_dev`)
 - ตัวแปร `DOMAIN` ใน `.env` ต้องมี (ค่าปริยาย `localhost` ใช้ได้เฉพาะ dev); `RUST_LOG` ไม่ตั้งก็ได้ (ปริยาย `info`)
 - ขึ้นรอบนี้ `cargo build` ใน Dockerfile ใช้ `--locked` — `Cargo.lock` ต้องตรงกับ `Cargo.toml` เสมอ
 
@@ -189,3 +191,18 @@
 - `docker-compose.yml`: log rotation, `mem_limit`/`pids_limit`, healthcheck ของ backend; `RUST_LOG` ปริยาย `info`; `--locked` ใน `backend/Dockerfile`; `.env*` ใน `.dockerignore`
 - รายการ hardening อื่นที่ยังไม่ทำ (ไม่บังคับ) อยู่ใน `REPORT.md` ข้อ 6 ของ run-2: HMAC ของ `login_throttle.username_hash`, cookie `__Host-`, AAD ผูกแถวของ `crypto.rs`,
   `bangkok_midnight_utc` panic กับวันที่สุดขอบ, TOCTOU เล็ก ๆ ของ lab_visit ฯลฯ
+
+## 9. แก้ช่องว่างของ network (2026-12-17)
+
+ไม่ใช่ audit รอบใหม่ — เป็นข้อที่พบตอนทบทวน network หลังเพิ่ม `chatbot`
+
+| ข้อ | สิ่งที่ทำ |
+|---|---|
+| พอร์ตที่ Docker publish ข้าม UFW | `ops/firewall-docker-user.sh` + systemd unit; `caddy` publish เฉพาะ IPv4 |
+| container อื่นยิง `backend` ตรงแล้วปลอม/ตัด `X-Forwarded-For` เลี่ยงเพดาน login ต่อ IP | `TRUSTED_PROXY_CIDRS` (`trusted_proxy.rs`) |
+| `frontend` ออกเน็ตได้โดยไม่จำเป็น | วงภายในเป็น `internal` ทั้งหมด ทางออกเป็นวง `*_egress` ของ caddy/backend/chatbot |
+| หน้าเว็บในเบราว์เซอร์ออกไปที่อื่นได้แค่ไหน | ล็อกค่า CSP ด้วย `frontend/tests/csp.test.ts` และให้ `check-deploy.sh` เทียบค่าจริง |
+| เอกสารเพดาน connection ไม่ตรงโค้ด (512 / 128) | แก้ `infrastructure.md` |
+
+ยังเหลือ: backend ต่อ DB ด้วย superuser (ทำรอบถัดไป), ไม่จำกัดปลายทางขาออก (ยอมรับ), ยืนยันบนเซิร์ฟเวอร์จริง (port publish และ firewall
+ทดสอบใน Docker Desktop/container จำลองเท่านั้น)
