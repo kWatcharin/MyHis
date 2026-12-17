@@ -2,6 +2,7 @@ import { Sparkles } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
 import { formatThaiDateTime } from '@/lib/date'
+import { cn } from '@/lib/utils'
 
 import { SUGGESTED_PROMPTS, type ChatMessage } from './mockChat'
 
@@ -82,7 +83,12 @@ export function ChatMessageList({ messages, isReplying, onPickPrompt }: ChatMess
               <AssistantAvatar />
               <p
                 title={formatThaiDateTime(message.createdAt)}
-                className="min-w-0 flex-1 pt-1 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+                // ข้อความแจ้ง error (ส่งไม่สำเร็จ) ไม่ได้มาจาก AI — แสดงสีอันตรายให้แยกออกจากคำตอบ
+                role={message.isError ? 'alert' : undefined}
+                className={cn(
+                  'min-w-0 flex-1 pt-1 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]',
+                  message.isError && 'text-destructive',
+                )}
               >
                 {message.content}
               </p>

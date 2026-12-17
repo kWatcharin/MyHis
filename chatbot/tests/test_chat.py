@@ -2,61 +2,106 @@
 
 มี LLM ให้เทส 2 แบบ:
 - fixture ``client``: ใช้ LLM ปลอมตัวจริงของแอป (chat/mock_llm.py) ที่ lifespan ต่อไว้ — เหมือนรัน dev server
-- ``client_with_fake_llm``: สลับ httpx client ด้วย ``app.dependency_overrides`` ให้คุยกับ LLM ปลอมที่เทสเขียนเอง
-  ใช้จำลองกรณีที่ mock ปกติทำไม่ได้ เช่น timeout, 500, คำตอบผิดรูป
+- ``client_with_fake_llm``: สลับ openai SDK client ด้วย ``app.dependency_overrides`` ให้คุยกับ LLM ปลอมที่เทสเขียนเอง
+  ใช้จำลองกรณีที่ mock ปกติทำไม่ได้ เช่น timeout, 500, คำตอบผิดรูป — SDK ยังรันโค้ดจริงทุกบรรทัด
 """
 
+import json
 import logging
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import contextmanager
 
-import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
+from openai import AsyncOpenAI
 from pydantic import SecretStr
 
+from my_his_chatbot.chat import MOCK_API_KEY, create_client
+from my_his_chatbot.chat.llm_client import MAX_COMPLETION_TOKENS, REASONING_EFFORT
 from my_his_chatbot.chat.schemas import MAX_MESSAGE_CHARS, ChatRequest, ChatResponse
+from my_his_chatbot.chat.service import SYSTEM_PROMPT
 from my_his_chatbot.config import Settings
-from my_his_chatbot.deps import get_http_client
+from my_his_chatbot.deps import get_llm_client
 from my_his_chatbot.main import create_app
 
-# LLM ปลอมของแต่ละเทส: รับ request ที่ llm_client ส่งออก แล้วคืน response (หรือ raise) ตามกรณีที่อยากจำลอง
-FakeLlm = Callable[[httpx.Request], httpx.Response]
+# LLM ปลอมของแต่ละเทส: รับ request ที่ SDK ส่งออก แล้วคืน response (หรือ raise) ตามกรณีที่อยากจำลอง
+FakeLlm = Callable[[httpx2.Request], httpx2.Response]
+
+FAKE_BASE_URL = "https://llm.test/v1"
+FAKE_API_KEY = "test-llm-key"
 
 
 @contextmanager
 def client_with_fake_llm(settings: Settings, fake_llm: FakeLlm) -> Generator[TestClient]:
-    """แอปจริงทั้งตัว ยกเว้น httpx client ที่ router ได้รับ — ถูกแทนด้วยตัวที่ส่ง request ทุกตัวให้ ``fake_llm``."""
+    """แอปจริงทั้งตัว ยกเว้น SDK client ที่ router ได้รับ — ถูกแทนด้วยตัวที่ส่ง request ทุกตัวให้ ``fake_llm``."""
 
-    async def http_client_with_fake_llm() -> AsyncGenerator[httpx.AsyncClient]:
-        async with httpx.AsyncClient(transport=httpx.MockTransport(fake_llm)) as http:
-            yield http
+    async def llm_client_with_fake_llm() -> AsyncGenerator[AsyncOpenAI]:
+        async with httpx2.AsyncClient(transport=httpx2.MockTransport(fake_llm)) as http:
+            yield create_client(http, base_url=FAKE_BASE_URL, api_key=FAKE_API_KEY, timeout_seconds=5)
 
     app = create_app(settings)
-    app.dependency_overrides[get_http_client] = http_client_with_fake_llm
+    app.dependency_overrides[get_llm_client] = llm_client_with_fake_llm
     with TestClient(app) as client:
         yield client
 
 
-def llm_times_out(request: httpx.Request) -> httpx.Response:
-    # MockTransport ไม่นับเวลาเอง (ไม่มี network) — จำลอง timeout ด้วยการ raise ชนิดเดียวกับที่ httpx raise จริง
-    raise httpx.ReadTimeout("LLM did not answer in time", request=request)
+def completion(content: str | None) -> dict[str, object]:
+    """body ของ chat completion แบบ OpenAI เท่าที่ SDK ต้องการ."""
+    return {
+        "id": "chatcmpl-test",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "test-model",
+        "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+    }
 
 
-def llm_refuses_connection(request: httpx.Request) -> httpx.Response:
-    raise httpx.ConnectError("connection refused", request=request)
+def llm_replies_ok(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(200, json=completion("llm-said-MARKER"))
 
 
-def llm_server_error(request: httpx.Request) -> httpx.Response:
-    return httpx.Response(500, json={"error": "internal"})
+def llm_replies_like_groq(request: httpx2.Request) -> httpx2.Response:
+    # Groq ใช้ API แบบ OpenAI แต่ส่งค่าที่ type ของ OpenAI ไม่รู้จัก (service_tier="on_demand") + ฟิลด์ของตัวเอง (x_groq)
+    # ต้องยังได้คำตอบ — เจอจริงตอนต่อ Groq ครั้งแรก: เปิด strict validation แล้วทุกแชตได้ 502
+    return httpx2.Response(
+        200, json={**completion("groq-said-hello"), "service_tier": "on_demand", "x_groq": {"id": "req_test"}}
+    )
 
 
-def llm_replies_not_json(request: httpx.Request) -> httpx.Response:
-    return httpx.Response(200, text="this is not json")
+def llm_times_out(request: httpx2.Request) -> httpx2.Response:
+    # MockTransport ไม่นับเวลาเอง (ไม่มี network) — จำลอง timeout ด้วยการ raise ชนิดเดียวกับที่ httpx2 raise จริง
+    raise httpx2.ReadTimeout("LLM did not answer in time", request=request)
 
 
-def llm_replies_wrong_shape(request: httpx.Request) -> httpx.Response:
-    return httpx.Response(200, json={"answer": "llm-said-MARKER"})
+def llm_refuses_connection(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectError("connection refused", request=request)
+
+
+def llm_server_error(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(500, json={"error": {"message": "internal"}})
+
+
+def llm_rejects_api_key(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(401, json={"error": {"message": "invalid api key"}})
+
+
+def llm_replies_not_json(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(200, text="this is not json")
+
+
+def llm_replies_wrong_shape(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(200, json={"answer": "llm-said-MARKER"})
+
+
+def llm_replies_without_content(request: httpx2.Request) -> httpx2.Response:
+    # เช่น โมเดล reasoning ใช้ token หมดระหว่าง "คิด" — ได้ 200 แต่ content เป็น null
+    return httpx2.Response(200, json=completion(None))
+
+
+def llm_replies_without_choices(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(200, json={**completion("x"), "choices": []})
 
 
 # --- ทางปกติ ---
@@ -75,31 +120,65 @@ def test_message_is_trimmed_before_reaching_llm(client: TestClient) -> None:
     assert response.json() == {"reply": "(mock) ได้รับข้อความ: สวัสดี"}
 
 
-def test_api_key_is_sent_to_llm_as_bearer_token(settings: Settings) -> None:
-    seen: list[httpx.Request] = []
+def test_reply_comes_from_llm_completion(settings: Settings) -> None:
+    with client_with_fake_llm(settings, llm_replies_ok) as client:
+        response = client.post("/chat", json={"message": "สวัสดี"})
 
-    def recording_llm(request: httpx.Request) -> httpx.Response:
+    assert response.status_code == 200
+    assert response.json() == {"reply": "llm-said-MARKER"}
+
+
+def test_groq_specific_fields_do_not_break_the_reply(settings: Settings) -> None:
+    with client_with_fake_llm(settings, llm_replies_like_groq) as client:
+        response = client.post("/chat", json={"message": "สวัสดี"})
+
+    assert response.status_code == 200
+    assert response.json() == {"reply": "groq-said-hello"}
+
+
+def test_request_to_llm_follows_openai_chat_format(settings: Settings) -> None:
+    seen: list[httpx2.Request] = []
+
+    def recording_llm(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
-        return httpx.Response(200, json={"reply": "ok"})
-
-    with_key = settings.model_copy(update={"llm_api_key": SecretStr("test-llm-key")})
-    with client_with_fake_llm(with_key, recording_llm) as client:
-        client.post("/chat", json={"message": "สวัสดี"})
-
-    assert seen[0].headers["authorization"] == "Bearer test-llm-key"
-
-
-def test_no_authorization_header_without_api_key(settings: Settings) -> None:
-    seen: list[httpx.Request] = []
-
-    def recording_llm(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(200, json={"reply": "ok"})
+        return llm_replies_ok(request)
 
     with client_with_fake_llm(settings, recording_llm) as client:
         client.post("/chat", json={"message": "สวัสดี"})
 
-    assert "authorization" not in seen[0].headers
+    request = seen[0]
+    assert request.method == "POST"
+    assert str(request.url) == f"{FAKE_BASE_URL}/chat/completions"
+    assert request.headers["authorization"] == f"Bearer {FAKE_API_KEY}"
+    body = json.loads(request.content)
+    assert body["model"] == settings.llm_model
+    assert body["messages"] == [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": "สวัสดี"},
+    ]
+    assert body["max_completion_tokens"] == MAX_COMPLETION_TOKENS
+    assert body["reasoning_effort"] == REASONING_EFFORT
+    assert "stream" not in body  # ยังไม่ stream (step ถัดไป)
+
+
+def test_lifespan_gives_sdk_the_configured_url_and_api_key(settings: Settings) -> None:
+    configured = settings.model_copy(
+        update={"llm_base_url": "https://llm.example.com/openai/v1", "llm_api_key": SecretStr("configured-key")}
+    )
+    app = create_app(configured)
+
+    with TestClient(app):
+        llm = app.state.llm
+        assert isinstance(llm, AsyncOpenAI)
+        assert str(llm.base_url) == "https://llm.example.com/openai/v1/"
+        assert llm.api_key == "configured-key"
+
+
+def test_mock_mode_without_api_key_uses_placeholder_key(settings: Settings) -> None:
+    app = create_app(settings)
+
+    with TestClient(app):
+        assert app.state.llm.api_key == MOCK_API_KEY
 
 
 # --- request ที่ไม่ผ่าน validation (Pydantic) ---
@@ -148,8 +227,11 @@ def test_llm_timeout_returns_504(settings: Settings) -> None:
     [
         pytest.param(llm_refuses_connection, id="connection-refused"),
         pytest.param(llm_server_error, id="server-error"),
+        pytest.param(llm_rejects_api_key, id="unauthorized"),
         pytest.param(llm_replies_not_json, id="not-json"),
         pytest.param(llm_replies_wrong_shape, id="wrong-shape"),
+        pytest.param(llm_replies_without_content, id="null-content"),
+        pytest.param(llm_replies_without_choices, id="no-choices"),
     ],
 )
 def test_llm_failure_returns_502(settings: Settings, fake_llm: FakeLlm) -> None:
@@ -166,14 +248,16 @@ def test_llm_failure_returns_502(settings: Settings, fake_llm: FakeLlm) -> None:
 def test_chat_text_is_never_logged(settings: Settings, caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
 
-    with TestClient(create_app(settings)) as client:  # ทางสำเร็จ (mock ปกติ)
+    with TestClient(create_app(settings)) as client:  # ทางสำเร็จ (mock ปกติ ผ่าน SDK จริง)
         client.post("/chat", json={"message": "user-typed-MARKER"})
     with client_with_fake_llm(settings, llm_replies_wrong_shape) as client:  # ทางล้ม: คำตอบผิดรูปที่มีข้อความของ LLM
         client.post("/chat", json={"message": "user-typed-MARKER"})
 
     assert "llm call ok" in caplog.text  # log metadata มีจริง
-    assert "llm call failed" in caplog.text
+    assert "llm call returned no content" in caplog.text  # คำตอบผิดรูป (ไม่ strict) มาทางนี้ ไม่ใช่ทาง APIError
     assert "MARKER" not in caplog.text
+    # lifespan กด logger ของ openai SDK ไว้ที่ INFO แม้ระดับ log ของแอปเป็น DEBUG
+    assert not [r for r in caplog.records if r.name.startswith("openai") and r.levelno < logging.INFO]
 
 
 def test_chat_models_hide_text_in_repr() -> None:

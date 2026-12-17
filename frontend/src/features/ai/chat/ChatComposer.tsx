@@ -1,4 +1,4 @@
-import { ArrowUp } from 'lucide-react'
+import { ArrowUp, TriangleAlert } from 'lucide-react'
 import { useRef, type FormEvent, type KeyboardEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -13,11 +13,13 @@ interface ChatComposerProps {
   onSend: () => void
   // กำลังรอคำตอบ — พิมพ์ต่อได้แต่ส่งไม่ได้
   isReplying: boolean
+  // true = ข้อความออกไป AI ภายนอกจริง → เตือนเรื่องข้อมูลผู้ป่วย
+  isLive: boolean
 }
 
 // ช่องพิมพ์ด้านล่าง: Enter = ส่ง, Shift+Enter = ขึ้นบรรทัดใหม่ (ระหว่างเลือกคำด้วย IME ไม่ส่ง)
 // ช่องสูงตามเนื้อหา (field-sizing ของ Textarea) ถึงเพดานแล้วเลื่อนในช่อง
-export function ChatComposer({ value, onChange, onSend, isReplying }: ChatComposerProps) {
+export function ChatComposer({ value, onChange, onSend, isReplying, isLive }: ChatComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const length = Array.from(value).length
   const isTooLong = length > MAX_MESSAGE_CHARS
@@ -72,7 +74,15 @@ export function ChatComposer({ value, onChange, onSend, isReplying }: ChatCompos
         </Button>
       </div>
       <div className="flex items-center justify-between gap-3 px-1 text-xs text-muted-foreground">
-        <span>ตัวอย่างหน้าจอ — ยังไม่ได้เชื่อมต่อ AI</span>
+        {isLive ? (
+          // ยังไม่มีตัวคัดกรองข้อมูลผู้ป่วยก่อนส่งออก (backend/src/ai_chat/service.rs) — คำเตือนนี้คือด่านเดียวตอนนี้
+          <span className="flex items-start gap-1 text-warning-ink">
+            <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+            ข้อความถูกส่งไปผู้ให้บริการ AI ภายนอก ห้ามพิมพ์ชื่อ, HN หรือข้อมูลที่ระบุตัวผู้ป่วย
+          </span>
+        ) : (
+          <span>แชตตัวอย่าง — ตอบด้วยข้อความตัวอย่าง ไม่ได้เชื่อมต่อ AI</span>
+        )}
         <span className={cn('tabular-nums', isTooLong && 'font-medium text-destructive')}>
           {length.toLocaleString('th-TH')}/{MAX_MESSAGE_CHARS.toLocaleString('th-TH')}
         </span>

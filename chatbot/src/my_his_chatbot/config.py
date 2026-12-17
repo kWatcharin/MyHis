@@ -6,14 +6,15 @@
 """
 
 from typing import Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LogLevel = Literal["critical", "error", "warning", "info", "debug"]
 
-# mock = ไม่ออกเน็ต: httpx ส่ง request ให้ LLM ปลอม (chat/mock_llm.py) ตอบแทน — ค่าปริยาย ใช้ตอนพัฒนา/เทส
-# http = เรียก LLM จริงที่ llm_base_url (ยังไม่เลือกผู้ให้บริการ — chatbot/README.md งานถัดไป)
+# mock = ไม่ออกเน็ต: httpx2 ส่ง request ให้ LLM ปลอม (chat/mock_llm.py) ตอบแทน — ค่าปริยาย ใช้ตอนพัฒนา/เทส
+# http = เรียก LLM จริงที่ llm_base_url ผ่าน openai SDK (API แบบ OpenAI — ตอนนี้ใช้ Groq)
 LlmMode = Literal["mock", "http"]
 
 # URL ปริยายของ LLM — โหมด mock ไม่ได้ต่อจริง (MockTransport ดักไว้ก่อน) และโดเมน .invalid ไม่มีวัน resolve ได้
@@ -49,6 +50,8 @@ class Settings(BaseSettings):
     llm_base_url: str = MOCK_LLM_BASE_URL
     # ความลับ: ตั้งผ่าน env / chatbot/.env (git-ignore) เท่านั้น ห้าม hardcode — SecretStr กันหลุดผ่าน repr/log
     llm_api_key: SecretStr | None = None
+    # ชื่อโมเดลของผู้ให้บริการ (ดูรายชื่อปัจจุบันที่ console.groq.com/docs/models) — โหมด mock ไม่สนค่านี้
+    llm_model: str = Field(default="openai/gpt-oss-120b", min_length=1)
 
     @model_validator(mode="after")
     def _real_llm_needs_url_and_api_key(self) -> Self:
@@ -57,6 +60,12 @@ class Settings(BaseSettings):
             return self
         if self.llm_base_url == MOCK_LLM_BASE_URL:
             raise ValueError("CHATBOT_LLM_BASE_URL must be set when CHATBOT_LLM_MODE=http")
+        # openai SDK ต่อ "/chat/completions" ท้าย base URL เอง — base URL จึงต้องจบที่ path ของเวอร์ชัน API
+        # เช่น https://api.groq.com/openai/v1 ถ้าตั้งแค่ https://api.groq.com ทุกแชตจะได้ 404 ตอนรัน
+        if not urlsplit(self.llm_base_url).path.rstrip("/").endswith("/v1"):
+            raise ValueError(
+                "CHATBOT_LLM_BASE_URL must end with the API version path, e.g. https://api.groq.com/openai/v1"
+            )
         if self.llm_api_key is None:
             raise ValueError("CHATBOT_LLM_API_KEY must be set when CHATBOT_LLM_MODE=http")
         return self

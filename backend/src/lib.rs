@@ -1,6 +1,7 @@
 //! Library root ของ backend — เปิดโมดูลให้ `backend/tests/` เรียกได้ตรง ๆ (integration test
 //! เป็นคนละ crate จาก main.rs เรียกจากไฟล์นั้นไม่ได้) `main.rs` เป็นแค่ thin wrapper ที่เรียกจากที่นี่
 
+pub mod ai_chat;
 pub mod app;
 pub mod audit;
 pub mod auth;

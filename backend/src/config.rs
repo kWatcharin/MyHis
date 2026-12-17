@@ -34,6 +34,8 @@ pub struct Config {
     /// รหัสของ role ฐานข้อมูลแยกของหน้า SQL (`SQL_CONSOLE_DB_PASSWORD`) — None = ปิดหน้า SQL
     /// role/host/ฐานข้อมูลมาจาก sql_console::READER_ROLE + DATABASE_URL (ดู sql_console/setup.rs)
     pub sql_console_db_password: Option<String>,
+    /// URL ของ chatbot (`CHATBOT_URL` เช่น `http://chatbot:8000`) — None = ปิดแชต AI (ไม่ใช่ความลับ)
+    pub chatbot_url: Option<String>,
     /// proxy ที่เชื่อ `X-Forwarded-For` ได้ (`TRUSTED_PROXY_CIDRS`) — ไม่ตั้ง = ไม่เชื่อใคร (trusted_proxy.rs)
     pub trusted_proxies: TrustedProxies,
 }
@@ -76,6 +78,7 @@ impl std::fmt::Debug for Config {
                 "sql_console_db_password",
                 &self.sql_console_db_password.as_ref().map(|_| "[redacted]"),
             )
+            .field("chatbot_url", &self.chatbot_url)
             .field("trusted_proxies", &self.trusted_proxies)
             .finish()
     }
@@ -131,6 +134,8 @@ impl Config {
 
         let sql_console_db_password = sql_console_password(optional("SQL_CONSOLE_DB_PASSWORD"))?;
 
+        let chatbot_url = chatbot_url(optional("CHATBOT_URL"))?;
+
         let trusted_proxies = trusted_proxies(optional("TRUSTED_PROXY_CIDRS"))?;
 
         Ok(Config {
@@ -143,8 +148,22 @@ impl Config {
             crypto,
             turnstile,
             sql_console_db_password,
+            chatbot_url,
             trusted_proxies,
         })
+    }
+}
+
+/// ไม่ตั้ง = ปิดแชต AI, ไม่ขึ้นต้นด้วย http(s):// = ล้มตอนเริ่ม (ไม่งั้นไปล้มตอนมีคนแชตครั้งแรก)
+fn chatbot_url(value: Option<String>) -> Result<Option<String>, ConfigError> {
+    match value {
+        Some(url) if !(url.starts_with("http://") || url.starts_with("https://")) => {
+            Err(ConfigError::Invalid {
+                name: "CHATBOT_URL",
+                value: url,
+            })
+        }
+        other => Ok(other),
     }
 }
 
@@ -219,6 +238,7 @@ mod tests {
                 hostname: None,
             }),
             sql_console_db_password: Some("sql-console-secret-012".to_string()),
+            chatbot_url: None,
             trusted_proxies: TrustedProxies::default(),
         };
         let printed = format!("{config:?}");
@@ -240,6 +260,24 @@ mod tests {
         assert!(matches!(
             sql_console_password(Some("short".to_string())),
             Err(ConfigError::InvalidSecret("SQL_CONSOLE_DB_PASSWORD"))
+        ));
+    }
+
+    #[test]
+    fn chatbot_url_is_optional_but_must_be_http() {
+        assert_eq!(chatbot_url(None).unwrap(), None);
+        for url in ["http://chatbot:8000", "https://chat.example"] {
+            assert_eq!(
+                chatbot_url(Some(url.to_string())).unwrap().as_deref(),
+                Some(url)
+            );
+        }
+        assert!(matches!(
+            chatbot_url(Some("chatbot:8000".to_string())),
+            Err(ConfigError::Invalid {
+                name: "CHATBOT_URL",
+                ..
+            })
         ));
     }
 

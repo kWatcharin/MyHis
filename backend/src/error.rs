@@ -205,6 +205,19 @@ impl From<crate::disease::RepositoryError> for AppError {
     }
 }
 
+impl From<crate::ai_chat::AiChatError> for AppError {
+    fn from(err: crate::ai_chat::AiChatError) -> Self {
+        use crate::ai_chat::AiChatError;
+        match err {
+            AiChatError::Forbidden => AppError::Forbidden,
+            AiChatError::Validation(msg) => AppError::Validation(msg),
+            err @ (AiChatError::NotConfigured | AiChatError::Unavailable) => {
+                AppError::Unavailable(err.to_string())
+            }
+        }
+    }
+}
+
 impl From<crate::prename::PrenameError> for AppError {
     fn from(err: crate::prename::PrenameError) -> Self {
         use crate::prename::PrenameError;

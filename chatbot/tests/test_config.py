@@ -53,11 +53,12 @@ def test_llm_defaults_to_mock_without_api_key(settings: Settings) -> None:
     # ค่าปริยายต้องไม่ออกเน็ตและไม่ต้องมีความลับใด ๆ — clone มารันได้ทันที
     assert settings.llm_mode == "mock"
     assert settings.llm_api_key is None
+    assert settings.llm_model == "openai/gpt-oss-120b"
 
 
 def test_real_llm_mode_requires_api_key(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
     monkeypatch.setenv("CHATBOT_LLM_MODE", "http")
-    monkeypatch.setenv("CHATBOT_LLM_BASE_URL", "https://llm.example.com")
+    monkeypatch.setenv("CHATBOT_LLM_BASE_URL", "https://llm.example.com/v1")
 
     # ล้มตั้งแต่ตอนอ่าน config (ตอนแอปเริ่ม) ไม่ใช่ตอน request แรก — ข้อ 15
     with pytest.raises(ValidationError, match="CHATBOT_LLM_API_KEY"):
@@ -73,14 +74,36 @@ def test_real_llm_mode_requires_base_url(monkeypatch: pytest.MonkeyPatch, settin
         Settings(_env_file=None)
 
 
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        pytest.param("https://api.groq.com", id="host-only"),
+        pytest.param("https://api.groq.com/openai", id="missing-version"),
+        pytest.param("https://api.groq.com/openai/v1/chat/completions", id="full-endpoint"),
+    ],
+)
+def test_real_llm_mode_rejects_base_url_without_api_version(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, base_url: str
+) -> None:
+    # SDK ต่อ /chat/completions ท้าย base URL เอง — ค่าแบบนี้ได้ 404 ทุกแชต ต้องล้มตั้งแต่ตอนเริ่มแทน (ข้อ 15)
+    monkeypatch.setenv("CHATBOT_LLM_MODE", "http")
+    monkeypatch.setenv("CHATBOT_LLM_BASE_URL", base_url)
+    monkeypatch.setenv("CHATBOT_LLM_API_KEY", "test-key-from-env")
+
+    with pytest.raises(ValidationError, match="CHATBOT_LLM_BASE_URL must end with the API version path"):
+        Settings(_env_file=None)
+
+
 def test_real_llm_mode_accepts_url_and_api_key_from_env(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
     monkeypatch.setenv("CHATBOT_LLM_MODE", "http")
-    monkeypatch.setenv("CHATBOT_LLM_BASE_URL", "https://llm.example.com")
+    monkeypatch.setenv("CHATBOT_LLM_BASE_URL", "https://api.groq.com/openai/v1/")
     monkeypatch.setenv("CHATBOT_LLM_API_KEY", "test-key-from-env")
+    monkeypatch.setenv("CHATBOT_LLM_MODEL", "some/other-model")
 
     loaded = Settings(_env_file=None)
 
-    assert loaded.llm_base_url == "https://llm.example.com"
+    assert loaded.llm_base_url == "https://api.groq.com/openai/v1/"
+    assert loaded.llm_model == "some/other-model"
     assert loaded.llm_api_key is not None
     assert loaded.llm_api_key.get_secret_value() == "test-key-from-env"
 

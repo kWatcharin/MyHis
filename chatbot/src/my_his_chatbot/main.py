@@ -7,10 +7,11 @@ import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-import httpx
+import httpx2
 from fastapi import FastAPI
 
 from my_his_chatbot import chat, health
+from my_his_chatbot.chat import MOCK_API_KEY
 from my_his_chatbot.config import Settings
 from my_his_chatbot.db import create_pool
 from my_his_chatbot.errors import register_error_handlers
@@ -24,13 +25,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         logging.basicConfig(level=resolved.log_level.upper())
+        # กันไว้ก่อน: logger ของ openai SDK ไม่ให้ลงระดับ DEBUG แม้ตั้ง CHATBOT_LOG_LEVEL=debug — SDK รุ่นนี้ไม่ log body
+        # แต่ request/response ของ LLM คือข้อความแชต ห้ามมีโอกาสหลุดลง log (ข้อ 13, 20)
+        logging.getLogger("openai").setLevel(max(logging.INFO, logging.getLogger().getEffectiveLevel()))
         app.state.settings = resolved
         app.state.db = None
         # โหมด mock: MockTransport ตอบแทน *ทุก* request ของ client ตัวนี้ (ตอนนี้มีแค่ LLM) — None = ออก network จริง
         transport = chat.mock_llm_transport() if resolved.llm_mode == "mock" else None
         logger.info("llm mode=%s", resolved.llm_mode)
-        async with httpx.AsyncClient(timeout=resolved.http_timeout_seconds, transport=transport) as http:
+        # httpx2 (ไม่ใช่ httpx) เพราะ openai SDK รุ่น 3 รับ http_client เป็น httpx2 เท่านั้น
+        async with httpx2.AsyncClient(timeout=resolved.http_timeout_seconds, transport=transport) as http:
             app.state.http = http
+            # SDK client ใช้ http ตัวเดียวกัน — ไม่ต้องปิดเอง: async with ข้างบนปิด connection ให้ตอนแอปหยุด
+            api_key = MOCK_API_KEY if resolved.llm_api_key is None else resolved.llm_api_key.get_secret_value()
+            app.state.llm = chat.create_client(
+                http,
+                base_url=resolved.llm_base_url,
+                api_key=api_key,
+                timeout_seconds=resolved.http_timeout_seconds,
+            )
             if resolved.database_url is None:
                 logger.info("database not configured; connection pool disabled")
                 yield

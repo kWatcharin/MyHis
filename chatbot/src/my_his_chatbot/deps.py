@@ -2,8 +2,8 @@
 
 from typing import cast
 
-import httpx
 from fastapi import HTTPException, Request, status
+from openai import AsyncOpenAI
 from psycopg_pool import AsyncConnectionPool
 
 from my_his_chatbot.config import Settings
@@ -14,9 +14,9 @@ def get_settings(request: Request) -> Settings:
     return cast("Settings", request.app.state.settings)
 
 
-def get_http_client(request: Request) -> httpx.AsyncClient:
-    """httpx client ตัวเดียวของ process — ห้ามสร้างใหม่ต่อ request (ข้อ 6)."""
-    return cast("httpx.AsyncClient", request.app.state.http)
+def get_llm_client(request: Request) -> AsyncOpenAI:
+    """openai SDK client ตัวเดียวของ process (สร้างบน httpx2 client ตัวกลางใน lifespan) — ห้ามสร้างใหม่ต่อ request (ข้อ 6)."""
+    return cast("AsyncOpenAI", request.app.state.llm)
 
 
 def get_db_pool(request: Request) -> AsyncConnectionPool:

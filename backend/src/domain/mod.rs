@@ -117,8 +117,7 @@ pub enum Resource {
     /// ใบเบิกจ่าย (FEFO, ผูกผู้ป่วยต่อบรรทัด) — `delete` = ยกเลิกใบเบิก (ลง movement กลับรายการ ไม่ลบแถว)
     /// บรรทัดที่ผูกผู้ป่วยต้องมี `patient.view` ด้วย
     StockIssue,
-    /// หน้าแชต AI (`/ai/chat`) — ตอนนี้เป็นหน้าตัวอย่างที่ตอบปลอมในหน้าเว็บ ยังไม่มี endpoint
-    /// เมื่อต่อ chatbot (`chatbot/`) ผ่าน backend แล้ว proxy ต้องตรวจสิทธิ์นี้
+    /// หน้าแชต AI (`/ai/chat`) — `POST /api/ai/chat` (โมดูล `ai_chat/`) ตรวจสิทธิ์นี้ก่อนส่งต่อ chatbot (`chatbot/`)
     AiChat,
 }
 

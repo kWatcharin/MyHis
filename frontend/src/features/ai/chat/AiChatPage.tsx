@@ -18,7 +18,9 @@ import { Card } from '@/components/ui/card'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useAuth } from '@/features/auth/AuthContext'
 import { findMenuPage } from '@/features/auth/menu'
+import { ApiError } from '@/lib/api'
 
+import { aiChatApi } from './aiChatApi'
 import { ChatComposer } from './ChatComposer'
 import { ChatMessageList } from './ChatMessageList'
 import { ChatSessionList } from './ChatSessionList'
@@ -26,15 +28,19 @@ import {
   FAKE_REPLY_DELAY_MS,
   NEW_SESSION_TITLE,
   appendMessage,
+  chatErrorMessage,
   createSession,
   fakeReply,
+  makeErrorMessage,
   makeMessage,
   seedSessions,
   sortSessions,
+  type ChatMessage,
   type ChatSession,
 } from './mockChat'
 
-// หน้าแชต AI แบบ mockup (เมนู AI › Chat) — ยังไม่ต่อ API: ตอบปลอมในหน้าเว็บ ข้อมูลอยู่ใน memory หายเมื่อรีเฟรช
+// หน้าแชต AI (เมนู AI › Chat) — แชตที่สร้างจาก "แชตใหม่" ส่งไป AI จริง (aiChatApi) ส่วน session ตัวอย่างตอบปลอมในหน้าเว็บ
+// ข้อมูลอยู่ใน memory หายเมื่อรีเฟรช (ยังไม่มีประวัติฝั่ง backend)
 // ซ้าย = ประวัติแชต (มือถือ = sheet), ขวา = บทสนทนา, ล่าง = ช่องพิมพ์
 // activeId = null คือ "แชตใหม่" ที่ยังไม่มีข้อความ — สร้าง session จริงตอนส่งข้อความแรก
 // ความสูงเต็มจอหักแถบบน (h-12) กับ padding ของ <main> ใน AppShell (p-4 / md:p-6) แล้วเลื่อนเฉพาะในแต่ละแผง
@@ -59,6 +65,8 @@ export function AiChatPage() {
 
   const sortedSessions = useMemo(() => sortSessions(sessions), [sessions])
   const activeSession = sessions.find((session) => session.id === activeId) ?? null
+  // แชตใหม่ที่ยังไม่มีข้อความ (activeSession = null) จะกลายเป็น session live ตอนส่งข้อความแรก
+  const isLive = activeSession?.isLive ?? true
 
   const startNewChat = () => {
     setActiveId(null)
@@ -69,6 +77,22 @@ export function AiChatPage() {
   const selectSession = (id: string) => {
     setActiveId(id)
     setIsSessionSheetOpen(false)
+  }
+
+  const finishReply = (id: string, reply: ChatMessage) => {
+    // session อาจถูกลบระหว่างรอ — map แล้วไม่เจอก็ไม่เกิดอะไร
+    setSessions((prev) => prev.map((s) => (s.id === id ? appendMessage(s, reply) : s)))
+    setReplyingId((current) => (current === id ? null : current))
+  }
+
+  // คำตอบจาก AI จริง: ล้มเมื่อไรต่อข้อความแจ้ง error ในแชตแทน (ไม่ค้างสถานะ "กำลังพิมพ์…")
+  const replyFromAi = async (id: string, content: string) => {
+    try {
+      const { reply } = await aiChatApi.send(content)
+      finishReply(id, makeMessage('assistant', reply))
+    } catch (err) {
+      finishReply(id, makeErrorMessage(chatErrorMessage(err instanceof ApiError ? err.status : null)))
+    }
   }
 
   const send = (text: string) => {
@@ -90,12 +114,14 @@ export function AiChatPage() {
     setReplyingId(sessionId)
 
     const id = sessionId
+    if (isLive) {
+      void replyFromAi(id, content)
+      return
+    }
+    // session ตัวอย่าง: ตอบปลอมหลังหน่วงเวลาเหมือน mockup เดิม
     const timer = window.setTimeout(() => {
       timers.current = timers.current.filter((t) => t !== timer)
-      setSessions((prev) =>
-        prev.map((s) => (s.id === id ? appendMessage(s, makeMessage('assistant', fakeReply(content))) : s)),
-      )
-      setReplyingId((current) => (current === id ? null : current))
+      finishReply(id, makeMessage('assistant', fakeReply(content)))
     }, FAKE_REPLY_DELAY_MS)
     timers.current.push(timer)
   }
@@ -144,9 +170,15 @@ export function AiChatPage() {
             <h2 className="min-w-0 truncate text-sm font-semibold">
               {activeSession?.title ?? NEW_SESSION_TITLE}
             </h2>
-            <Badge variant="warning" className="shrink-0">
-              Mockup
-            </Badge>
+            {isLive ? (
+              <Badge variant="info" className="shrink-0">
+                Groq
+              </Badge>
+            ) : (
+              <Badge variant="warning" className="shrink-0">
+                Mockup
+              </Badge>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -171,6 +203,7 @@ export function AiChatPage() {
             onChange={setDraft}
             onSend={() => send(draft)}
             isReplying={replyingId !== null}
+            isLive={isLive}
           />
         </section>
       </Card>
@@ -191,7 +224,7 @@ export function AiChatPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>ลบแชตนี้?</AlertDialogTitle>
             <AlertDialogDescription>
-              "{deleting?.title}" จะถูกลบออกจากประวัติแชต (หน้าตัวอย่าง — ข้อมูลอยู่ในหน้านี้เท่านั้น)
+              "{deleting?.title}" จะถูกลบออกจากประวัติแชต (ประวัติแชตอยู่ในหน้านี้เท่านั้น ไม่ได้เก็บที่เซิร์ฟเวอร์)
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
