@@ -19,13 +19,16 @@
 
 use std::future::Future;
 use std::io;
+use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use axum::serve::Listener;
+use axum::extract::connect_info::Connected;
+use axum::serve::{IncomingStream, Listener};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::net::TcpListener;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{Instant, Sleep};
 
@@ -70,6 +73,19 @@ impl<L: Listener> Listener for GuardedListener<L> {
 
     fn local_addr(&self) -> io::Result<Self::Addr> {
         self.inner.local_addr()
+    }
+}
+
+/// IP ต้นทางของ TCP connection — handler ใช้ตัดสินว่าเชื่อ `X-Forwarded-For` ไหม (auth/handlers.rs `client_ip`)
+///
+/// ต้องมีชนิดของตัวเอง: axum ให้ `Connected` เฉพาะ `TcpListener` เปล่า และ orphan rule ห้าม impl ให้ `SocketAddr`
+/// กับ listener ที่ห่อเอง
+#[derive(Debug, Clone, Copy)]
+pub struct PeerAddr(pub SocketAddr);
+
+impl Connected<IncomingStream<'_, GuardedListener<TcpListener>>> for PeerAddr {
+    fn connect_info(stream: IncomingStream<'_, GuardedListener<TcpListener>>) -> Self {
+        Self(*stream.remote_addr())
     }
 }
 

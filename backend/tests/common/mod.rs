@@ -9,14 +9,17 @@
 
 pub mod stock;
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
-use axum::Router;
+use axum::{Extension, Router};
 use http_body_util::BodyExt;
 use my_his_backend::auth::{AuditBudget, CurrentUser, IpBudget, UserBudget};
 use my_his_backend::config::{Config, TurnstileConfig};
+use my_his_backend::conn_guard::PeerAddr;
 use my_his_backend::crypto::Crypto;
 use my_his_backend::domain::{Permission, Resource, User, UserId};
 use my_his_backend::sql_console::SqlConsole;
@@ -31,6 +34,10 @@ use uuid::Uuid;
 /// key ทดสอบ (hex 32 ไบต์) — ใช้กับ Config ของ `test_app` เท่านั้น ไม่ใช่ key จริง
 const TEST_DATA_KEY: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
 const TEST_INDEX_KEY: &str = "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100";
+
+/// ต้นทางของคำขอทดสอบ = proxy ที่เชื่อถือ (แบบ `frontend` ใน compose) เทสจึงส่ง X-Forwarded-For เองได้
+const PROXY_PEER: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
+const TRUSTED_PROXIES: &str = "127.0.0.1/32";
 
 /// argon2 ห้ามรันตรง ๆ ใน async context (CLAUDE.md) — เทสก็ห่อ spawn_blocking เหมือนโค้ดจริง
 pub async fn hash_password(plain: &str) -> String {
@@ -108,6 +115,7 @@ pub async fn test_app_with_turnstile(pool: PgPool, verify_url: &str) -> Router {
 /// เหมือน `test_app` แต่ตั้งเพดาน audit ของ login ชื่อที่ไม่มีในระบบเอง (`AuditBudget::new(จำนวน, หน้าต่าง)`) ให้เทสเพดานได้เร็ว
 pub async fn test_app_with_unknown_login_audit(pool: PgPool, budget: AuditBudget) -> Router {
     build_test_app_full(
+        PROXY_PEER,
         pool,
         None,
         None,
@@ -121,6 +129,7 @@ pub async fn test_app_with_unknown_login_audit(pool: PgPool, budget: AuditBudget
 /// เหมือน `test_app` แต่ตั้งเพดาน login ที่ไม่สำเร็จต่อ IP เอง (`IpBudget::new(จำนวน, หน้าต่าง, จำนวน IP ที่ติดตาม)`) ให้เทสเพดานได้เร็ว
 pub async fn test_app_with_login_ip_budget(pool: PgPool, budget: IpBudget) -> Router {
     build_test_app_full(
+        PROXY_PEER,
         pool,
         None,
         None,
@@ -134,6 +143,7 @@ pub async fn test_app_with_login_ip_budget(pool: PgPool, budget: IpBudget) -> Ro
 /// เหมือน `test_app` แต่ตั้งเพดาน login ที่สำเร็จต่อผู้ใช้เอง (`UserBudget::new(จำนวน, หน้าต่าง, จำนวนผู้ใช้ที่ติดตาม)`) ให้เทสเพดานได้เร็ว
 pub async fn test_app_with_login_success_budget(pool: PgPool, budget: UserBudget) -> Router {
     build_test_app_full(
+        PROXY_PEER,
         pool,
         None,
         None,
@@ -160,6 +170,7 @@ pub async fn test_app_with_turnstile_and_login_ip_budget(
     )
     .unwrap();
     build_test_app_full(
+        PROXY_PEER,
         pool,
         Some(Arc::new(turnstile)),
         None,
@@ -176,6 +187,7 @@ async fn build_test_app(
     sql_console: Option<Arc<SqlConsole>>,
 ) -> Router {
     build_test_app_full(
+        PROXY_PEER,
         pool,
         turnstile,
         sql_console,
@@ -186,7 +198,36 @@ async fn build_test_app(
     .await
 }
 
+/// เหมือน `test_app_with_login_ip_budget` แต่คำขอมาจากที่อยู่ที่ไม่ใช่ proxy ที่เชื่อถือ (เช่น container อื่นยิง backend ตรง)
+pub async fn test_app_from_untrusted_peer(pool: PgPool, peer: &str, budget: IpBudget) -> Router {
+    build_test_app_full(
+        peer.parse().unwrap(),
+        pool,
+        None,
+        None,
+        AuditBudget::default(),
+        budget,
+        UserBudget::default(),
+    )
+    .await
+}
+
+/// `AppState` เปล่าสำหรับเทสที่ต้องเสิร์ฟด้วย `app::make_service` บน socket จริง (ไม่ใส่ peer ปลอมให้)
+pub async fn test_state_trusting(pool: PgPool, trusted_proxies: &str) -> AppState {
+    build_test_state(
+        pool,
+        None,
+        None,
+        AuditBudget::default(),
+        IpBudget::default(),
+        UserBudget::default(),
+        trusted_proxies,
+    )
+    .await
+}
+
 async fn build_test_app_full(
+    peer: IpAddr,
     pool: PgPool,
     turnstile: Option<Arc<Turnstile>>,
     sql_console: Option<Arc<SqlConsole>>,
@@ -194,6 +235,29 @@ async fn build_test_app_full(
     login_ip_budget: IpBudget,
     login_success_budget: UserBudget,
 ) -> Router {
+    let state = build_test_state(
+        pool,
+        turnstile,
+        sql_console,
+        unknown_login_audit,
+        login_ip_budget,
+        login_success_budget,
+        TRUSTED_PROXIES,
+    )
+    .await;
+    let connection = ConnectInfo(PeerAddr(SocketAddr::new(peer, 40000)));
+    app::router(state).layer(Extension(connection))
+}
+
+async fn build_test_state(
+    pool: PgPool,
+    turnstile: Option<Arc<Turnstile>>,
+    sql_console: Option<Arc<SqlConsole>>,
+    unknown_login_audit: AuditBudget,
+    login_ip_budget: IpBudget,
+    login_success_budget: UserBudget,
+    trusted_proxies: &str,
+) -> AppState {
     let config = Config {
         database_url: String::new(),
         bind_addr: "127.0.0.1:0".parse().unwrap(),
@@ -205,12 +269,13 @@ async fn build_test_app_full(
         // Config.turnstile / sql_console_db_password ใช้แค่ตอนเริ่มระบบ (main.rs) — router อ่านจาก AppState
         turnstile: None,
         sql_console_db_password: None,
+        trusted_proxies: trusted_proxies.parse().unwrap(),
     };
     let dummy_password_hash = tokio::task::spawn_blocking(password::dummy_hash)
         .await
         .unwrap()
         .unwrap();
-    app::router(AppState {
+    AppState {
         pool,
         config: Arc::new(config),
         dummy_password_hash: Arc::from(dummy_password_hash),
@@ -219,7 +284,7 @@ async fn build_test_app_full(
         unknown_login_audit: Arc::new(unknown_login_audit),
         login_ip_budget: Arc::new(login_ip_budget),
         login_success_budget: Arc::new(login_success_budget),
-    })
+    }
 }
 
 /// ผู้ใช้จริงใน DB พร้อมรหัสผ่าน (hash จริง) และ role ที่ seed ไว้ (`admin` / `nurse`) — สำหรับเทสที่

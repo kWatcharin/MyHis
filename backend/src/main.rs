@@ -104,7 +104,7 @@ async fn main() {
         conn_guard::IDLE_TIMEOUT,
     );
 
-    axum::serve(listener, app::router(state))
+    axum::serve(listener, app::make_service(state))
         .with_graceful_shutdown(shutdown_signal())
         .await
         .expect("server error");

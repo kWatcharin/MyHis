@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use axum::extract::connect_info::IntoMakeServiceWithConnectInfo;
 use axum::extract::{DefaultBodyLimit, Request};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
@@ -15,6 +16,7 @@ use axum::Router;
 use tower_http::timeout::{RequestBodyTimeoutLayer, TimeoutLayer};
 use tower_http::trace::TraceLayer;
 
+use crate::conn_guard::PeerAddr;
 use crate::error::AppError;
 use crate::state::AppState;
 
@@ -23,9 +25,14 @@ use crate::state::AppState;
 const MAX_BODY_BYTES: usize = 256 * 1024;
 
 /// เวลาสูงสุดที่รอ body ก้อนถัดไป (ต่อการอ่าน ไม่ใช่รวม) — request ที่ส่ง header ครบแล้วเงียบ/ส่งทีละไบต์ถือ connection permit ของ
-/// `conn_guard` ได้แค่นี้ ไม่ใช่เต็ม 10 วินาทีของ `TimeoutLayer` (ผู้โจมตีถือ permit ทั้ง 512 ได้ด้วย ~51 request/วินาที ที่ 10 วินาที)
+/// `conn_guard` ได้แค่นี้ ไม่ใช่เต็ม 10 วินาทีของ `TimeoutLayer` (ผู้โจมตีถือ permit ทั้ง 128 ได้ด้วย ~13 request/วินาที ที่ 10 วินาที)
 /// body ปกติ ≤ 256 KiB มาทีเดียวแม้บนมือถือ จึงเผื่อ 3 วินาทีต่อก้อนเหลือเฟือ
 const BODY_READ_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// ตัวที่ `axum::serve` ของเซิร์ฟเวอร์จริงใช้ — ใส่ IP ต้นทางของ connection ให้ handler (main.rs และเทสบน socket จริง)
+pub fn make_service(state: AppState) -> IntoMakeServiceWithConnectInfo<Router, PeerAddr> {
+    router(state).into_make_service_with_connect_info::<PeerAddr>()
+}
 
 pub fn router(state: AppState) -> Router {
     Router::new()
