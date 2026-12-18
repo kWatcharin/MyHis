@@ -49,7 +49,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # environment ชนะ env_file: backend ใน compose คุยกับ chatbot ผ่านวง chat เสมอ (ค่า CHATBOT_URL ใน .env มีไว้ตอนรัน backend บน host)
     environment:
+      CHATBOT_URL: http://chatbot:8000
       # backend เชื่อ X-Forwarded-For เฉพาะคำขอที่มาจาก IP นี้ = frontend บนวง app (ต้องตรงกับ ipv4_address ของ frontend ด้านล่าง
       # — ops/check-deploy.sh ตรวจให้) คำขอจากที่อื่น เช่น chatbot ถูกนับเพดาน login ตามที่อยู่ของตัวเอง
       TRUSTED_PROXY_CIDRS: 10.231.1.10/32
@@ -104,7 +106,13 @@ services:
     environment:
       CHATBOT_LOG_LEVEL: ${CHATBOT_LOG_LEVEL:-info}
       CHATBOT_WORKERS: ${CHATBOT_WORKERS:-2}
-      CHATBOT_HTTP_TIMEOUT_SECONDS: ${CHATBOT_HTTP_TIMEOUT_SECONDS:-30}
+      # ต้องน้อยกว่าเวลาที่ backend ยอมรอ chatbot (9 วินาที — backend/src/ai_chat/client.rs)
+      CHATBOT_HTTP_TIMEOUT_SECONDS: ${CHATBOT_HTTP_TIMEOUT_SECONDS:-8}
+      # LLM (openai SDK → Groq) — ไม่ตั้ง = โหมด mock ไม่ออกเน็ต; ค่าว่าง = ค่าปริยายของ chatbot (env_ignore_empty)
+      CHATBOT_LLM_MODE: ${CHATBOT_LLM_MODE:-mock}
+      CHATBOT_LLM_BASE_URL: ${CHATBOT_LLM_BASE_URL:-}
+      CHATBOT_LLM_API_KEY: ${CHATBOT_LLM_API_KEY:-}
+      CHATBOT_LLM_MODEL: ${CHATBOT_LLM_MODEL:-}
     networks:
       - chat
       - chatbot_egress

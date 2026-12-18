@@ -108,6 +108,7 @@ fn api_router() -> Router<AppState> {
         .merge(crate::registration::router())
         .merge(crate::audit::router())
         .merge(crate::sql_console::router())
+        .merge(crate::ai_chat::router())
 }
 
 async fn health() -> &'static str {

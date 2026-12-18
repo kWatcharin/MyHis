@@ -17,7 +17,7 @@
 | Database | PostgreSQL 16 | |
 | Reverse proxy | Caddy | จัดการ TLS อัตโนมัติ |
 | Frontend | ยังไม่ตัดสินใจ | เน้นใช้งานบนมือถือ |
-| Chatbot | Python 3.14 + FastAPI | service แยก `chatbot/` (มี `POST /chat` แบบ mock ยังไม่ต่อ LLM จริง): uv, ruff, pyrefly, pytest, pydantic-settings, httpx, psycopg 3, gunicorn + uvicorn worker — เรียกได้จาก backend เท่านั้น |
+| Chatbot | Python 3.14 + FastAPI | service แยก `chatbot/` (`POST /chat` → Groq ผ่าน openai SDK, โหมด mock เป็นค่าปริยาย): uv, ruff, pyrefly, pytest, pydantic-settings, openai (รุ่น 3) + httpx2, psycopg 3, gunicorn + uvicorn worker — เรียกได้จาก backend เท่านั้น (`backend/src/ai_chat/`) |
 | Deploy | Docker Compose บนเซิร์ฟเวอร์เดียว | |
 
 Cache และ message queue **ยังไม่ใช้** อย่าเพิ่มเข้ามาจนกว่าจะมีปัญหาจริงที่แก้ด้วยวิธีอื่นไม่ได้
@@ -43,8 +43,9 @@ my-his/
 │                              firewall-docker-user.sh + my-his-firewall.service (80/443 รับเฉพาะ Cloudflare — แก้ iptables ผู้ใช้รันเองบนเซิร์ฟเวอร์)
 ├─ chatbot/                   Python/FastAPI (src layout): src/my_his_chatbot/{main,config,deps,errors}.py + <ฟีเจอร์>/{router,service,
 │                             repository,schemas}.py, db/pool.py (psycopg async — เปิดเมื่อตั้ง CHATBOT_DATABASE_URL),
-│                             chat/ = POST /chat ตอบด้วย LLM ปลอม (llm_client.py เรียกผ่าน httpx, mock_llm.py = MockTransport
-│                             เมื่อ CHATBOT_LLM_MODE=mock ค่าปริยาย), errors.py = exception → HTTP ที่เดียว (422 ไม่ echo ข้อความ),
+│                             chat/ = POST /chat (llm_client.py = openai SDK บน httpx2 client ตัวกลาง → Groq เมื่อ
+│                             CHATBOT_LLM_MODE=http, mock_llm.py = MockTransport ตอบแบบ OpenAI เมื่อ mock ค่าปริยาย; ไม่เปิด
+│                             strict validation ของ SDK เพราะ Groq), errors.py = exception → HTTP ที่เดียว (422 ไม่ echo ข้อความ),
 │                             scripts/dev.py (dev server), tests/, docs/reading-guide.md (คู่มืออ่านโค้ด + mermaid)
 │                             — ได้ env เฉพาะ CHATBOT_*; อยู่วง `chat` กับ backend เท่านั้น
 ├─ frontend/src/
@@ -59,8 +60,9 @@ my-his/
 │                             แบบ config), audit/{activity-history,auth-history}/, lab-visits/{groups,group-detail,print}/,
 │                             stock/{receipts,issues}/ (หน้ารับเข้า/เบิกจ่าย — stockApi.ts, CancelDocumentDialog.tsx
 │                             ที่ราก stock/), patients/PatientCombobox.tsx (ช่องเลือกผู้ป่วยทีละคน ใช้ในฟอร์มเบิก),
-│                             ai/chat/ (หน้า AI › Chat /ai/chat สิทธิ์ `ai_chat.view` — mockup ตอบปลอมใน mockChat.ts
-│                             ยังไม่ต่อ API, ไม่เก็บแชตลง localStorage)
+│                             ai/chat/ (หน้า AI › Chat /ai/chat สิทธิ์ `ai_chat.view` — แชตที่กด "แชตใหม่" ส่งไป AI จริงทีละ
+│                             ข้อความผ่าน aiChatApi.ts → POST /api/ai/chat, session ตัวอย่างยังตอบปลอม (mockChat.ts isLive);
+│                             ไม่เก็บแชตลง localStorage, ยังไม่ส่งประวัติบทสนทนา)
 └─ backend/
    ├─ Cargo.toml
    ├─ Dockerfile
@@ -96,6 +98,8 @@ my-his/
       │                        /stock/receipts และ "เบิกจ่าย" /stock/issues กลุ่มเมนูคลัง
       ├─ patient/              ลงทะเบียนผู้ป่วย + โรคประจำตัว (สิทธิ์ `patient.*`, เข้ารหัสด้วย crypto.rs)
       ├─ lab_visit/            นัดหมายแล็ป (lab_visit_group + lab_visit) สิทธิ์ `lab_visit.*` — คืนแค่ uuid คนไข้ ไม่แตะข้อมูลระบุตัว
+      ├─ ai_chat/              แชต AI: POST /api/ai/chat (สิทธิ์ `ai_chat.view`) ส่งต่อไป chatbot (`CHATBOT_URL`, client.rs รอ 9 วินาที)
+      │                        ไม่แตะ DB ไม่ log ข้อความ ยังไม่คัดกรองข้อมูลผู้ป่วย — ไม่ตั้ง CHATBOT_URL = 503
       ├─ sql_console/          หน้า SQL /data/script (สิทธิ์ `sql.view`): รัน SQL อ่านอย่างเดียวด้วย role DB แยก
       │                        (my_his_sql_reader, grant ระดับคอลัมน์ตาม allowlist ใน setup.rs) ถอดรหัสคอลัมน์ผู้ป่วยในผลลัพธ์
       └─ audit/                บันทึกว่าใครทำอะไร (แต่ละโมดูลเขียน audit_log เอง) + API อ่านประวัติ สิทธิ์ `audit.view`:

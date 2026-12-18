@@ -17,6 +17,7 @@ use axum::extract::ConnectInfo;
 use axum::http::{header, Method, Request, StatusCode};
 use axum::{Extension, Router};
 use http_body_util::BodyExt;
+use my_his_backend::ai_chat::ChatbotClient;
 use my_his_backend::auth::{AuditBudget, CurrentUser, IpBudget, UserBudget};
 use my_his_backend::config::{Config, TurnstileConfig};
 use my_his_backend::conn_guard::PeerAddr;
@@ -93,6 +94,22 @@ pub async fn test_app_with_sql_console(pool: PgPool, console: Arc<SqlConsole>) -
     build_test_app(pool, None, Some(console)).await
 }
 
+/// เหมือน `test_app` แต่เปิดแชต AI โดยส่งต่อไป chatbot ที่ `base_url` (server ปลอมในเทส)
+pub async fn test_app_with_chatbot(pool: PgPool, base_url: &str) -> Router {
+    let chatbot = ChatbotClient::new(base_url).unwrap();
+    build_test_app_full(
+        PROXY_PEER,
+        pool,
+        None,
+        None,
+        Some(Arc::new(chatbot)),
+        AuditBudget::default(),
+        IpBudget::default(),
+        UserBudget::default(),
+    )
+    .await
+}
+
 /// site key / secret / hostname ของ `test_app_with_turnstile` (ค่าปลอม ไม่ใช่ key ของ Cloudflare)
 pub const TEST_TURNSTILE_SITE_KEY: &str = "test-site-key";
 pub const TEST_TURNSTILE_SECRET: &str = "test-turnstile-secret";
@@ -119,6 +136,7 @@ pub async fn test_app_with_unknown_login_audit(pool: PgPool, budget: AuditBudget
         pool,
         None,
         None,
+        None,
         budget,
         IpBudget::default(),
         UserBudget::default(),
@@ -133,6 +151,7 @@ pub async fn test_app_with_login_ip_budget(pool: PgPool, budget: IpBudget) -> Ro
         pool,
         None,
         None,
+        None,
         AuditBudget::default(),
         budget,
         UserBudget::default(),
@@ -145,6 +164,7 @@ pub async fn test_app_with_login_success_budget(pool: PgPool, budget: UserBudget
     build_test_app_full(
         PROXY_PEER,
         pool,
+        None,
         None,
         None,
         AuditBudget::default(),
@@ -174,6 +194,7 @@ pub async fn test_app_with_turnstile_and_login_ip_budget(
         pool,
         Some(Arc::new(turnstile)),
         None,
+        None,
         AuditBudget::default(),
         budget,
         UserBudget::default(),
@@ -191,6 +212,7 @@ async fn build_test_app(
         pool,
         turnstile,
         sql_console,
+        None,
         AuditBudget::default(),
         IpBudget::default(),
         UserBudget::default(),
@@ -203,6 +225,7 @@ pub async fn test_app_from_untrusted_peer(pool: PgPool, peer: &str, budget: IpBu
     build_test_app_full(
         peer.parse().unwrap(),
         pool,
+        None,
         None,
         None,
         AuditBudget::default(),
@@ -218,6 +241,7 @@ pub async fn test_state_trusting(pool: PgPool, trusted_proxies: &str) -> AppStat
         pool,
         None,
         None,
+        None,
         AuditBudget::default(),
         IpBudget::default(),
         UserBudget::default(),
@@ -226,11 +250,13 @@ pub async fn test_state_trusting(pool: PgPool, trusted_proxies: &str) -> AppStat
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn build_test_app_full(
     peer: IpAddr,
     pool: PgPool,
     turnstile: Option<Arc<Turnstile>>,
     sql_console: Option<Arc<SqlConsole>>,
+    chatbot: Option<Arc<ChatbotClient>>,
     unknown_login_audit: AuditBudget,
     login_ip_budget: IpBudget,
     login_success_budget: UserBudget,
@@ -239,6 +265,7 @@ async fn build_test_app_full(
         pool,
         turnstile,
         sql_console,
+        chatbot,
         unknown_login_audit,
         login_ip_budget,
         login_success_budget,
@@ -249,10 +276,12 @@ async fn build_test_app_full(
     app::router(state).layer(Extension(connection))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn build_test_state(
     pool: PgPool,
     turnstile: Option<Arc<Turnstile>>,
     sql_console: Option<Arc<SqlConsole>>,
+    chatbot: Option<Arc<ChatbotClient>>,
     unknown_login_audit: AuditBudget,
     login_ip_budget: IpBudget,
     login_success_budget: UserBudget,
@@ -269,6 +298,7 @@ async fn build_test_state(
         // Config.turnstile / sql_console_db_password ใช้แค่ตอนเริ่มระบบ (main.rs) — router อ่านจาก AppState
         turnstile: None,
         sql_console_db_password: None,
+        chatbot_url: None,
         trusted_proxies: trusted_proxies.parse().unwrap(),
     };
     let dummy_password_hash = tokio::task::spawn_blocking(password::dummy_hash)
@@ -281,6 +311,7 @@ async fn build_test_state(
         dummy_password_hash: Arc::from(dummy_password_hash),
         turnstile,
         sql_console,
+        chatbot,
         unknown_login_audit: Arc::new(unknown_login_audit),
         login_ip_budget: Arc::new(login_ip_budget),
         login_success_budget: Arc::new(login_success_budget),

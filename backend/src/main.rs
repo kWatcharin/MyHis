@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use my_his_backend::ai_chat::ChatbotClient;
 use my_his_backend::auth;
 use my_his_backend::config::Config;
 use my_his_backend::sql_console::{self, SqlConsole};
@@ -79,6 +80,17 @@ async fn main() {
         }
     };
 
+    // แชต AI: ไม่ตั้ง CHATBOT_URL = ปิด (POST /api/ai/chat ตอบ 503) — backend ไม่รอ chatbot ตอนเริ่ม (chatbot ล่มต้องไม่ล้มระบบหลัก)
+    let chatbot = match &config.chatbot_url {
+        Some(url) => Some(Arc::new(
+            ChatbotClient::new(url).expect("failed to build chatbot HTTP client"),
+        )),
+        None => {
+            tracing::info!("AI chat disabled: CHATBOT_URL not set");
+            None
+        }
+    };
+
     let bind_addr = config.bind_addr;
     let state = AppState {
         pool,
@@ -86,6 +98,7 @@ async fn main() {
         dummy_password_hash,
         turnstile,
         sql_console,
+        chatbot,
         unknown_login_audit: Arc::new(auth::AuditBudget::default()),
         login_ip_budget: Arc::new(auth::IpBudget::default()),
         login_success_budget: Arc::new(auth::UserBudget::default()),
